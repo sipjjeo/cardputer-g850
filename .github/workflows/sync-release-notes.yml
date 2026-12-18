@@ -1,4 +1,4 @@
-name: Sync release notes
+name: Sync firmware release notes
 
 on:
   push:
@@ -14,10 +14,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Update latest release notes from docs/RELEASE_NOTES.md
+      - name: Update firmware release notes (v* tag only; zero-* releases untouched)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG=$(gh release view --json tagName -q .tagName)
+          set -e
+          # docs/RELEASE_NOTES.md belongs to the Cardputer ADV firmware release.
+          # Match firmware tags v* only; never touch the zero-* Linux app release.
+          TAG=$(gh release list --json tagName --jq '.[].tagName' | grep -E '^v[0-9]' | head -n1)
+          if [ -z "$TAG" ]; then
+            echo "No firmware release tag (v*) found; nothing to sync."
+            exit 0
+          fi
+          echo "Syncing docs/RELEASE_NOTES.md -> release $TAG"
           gh release edit "$TAG" --notes-file docs/RELEASE_NOTES.md
-          echo "Synced docs/RELEASE_NOTES.md -> release $TAG"
