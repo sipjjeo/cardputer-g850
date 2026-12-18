@@ -1,37 +1,37 @@
-# 🕹️ Cardputer ADV × SHARP PC-G850 固件 v0.16
+# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.16
 
-> **本 Release 只包含 Cardputer ADV 固件 `cardputer-adv-g850-v0.16.bin`，不包含任何 ROM 文件** 🚫📼
-> SHARP PC-G850 系列 ROM 受版权保护，请自行从合法拥有的真机 dump，并放到 microSD 卡根目录 `G850.ROM`。
+> **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.16.bin` — no ROM files included.** 🚫📼
+> SHARP PC-G850 series ROMs are copyrighted. Dump your own ROM from a device you legally own and put it in the microSD root as `G850.ROM`.
 
-## ✨ 本版亮点（fw0.16）
+## ✨ What's new in fw0.16
 
-- 🎨 **6 套主题**：`PHOSPHOR`（默认）/ `AMBER` / `ICE` / `VIOLET` / `CRIMSON` / `MONO`，主界面 `Fn + Aa` 或主机菜单按 `T` 循环切换，NVS 自动记住
-- 📟 **上下 HUD 仪表盘**：RUN/PRO/TEXT/CASL 大字模式、实时速度 `x.xxX`、电池电压 + 5 格电量、17 个 G850 符号指示灯
-- 🚨 **ERROR 救援**：报错画面再按回车 = 自动按 CLS 清屏，底栏闪烁 `ERROR > PRESS ENTER TO CLEAR`（治好了 RUN 模式下 `BEEP` → `ERROR 10` 后按键装死的祖传毛病）
-- ⌨️ **完整 82 键映射**：Cardputer ADV 56 键 TCA8418，基础层 + `Fn` 功能层，方向键 / CLS / OFF / 科学计算键全齐
-- 🛠️ **主机菜单**：长按 `ESC` 900ms 呼出（FILES / ROM / SIO / MON / AUDIO / SYS），`Fn + Space` 切换视图（FULL 1:1 / HOST UI / FIT）
-- 🔊 **蜂鸣器**：G850 BEEP → M5.Speaker，`BEEP 3` 真的会「哔」
-- 💾 **SD 卡导入 ROM**：`G850.ROM` 放 SD 根目录，菜单 `1 FILES` 一键刷入 flash 分区（XIP 映射，无需 PSRAM）
-- 📡 **SIO 串口桥**：EXT 14P（G13 TX / G15 RX，1200 8N1）+ 串口调试命令（`m` 菜单、`c` 真彩抓屏、`k` 按键注入、`t` 主题、`v` 视图、`W` 上传 ROM）
+- 🎨 **6 switchable themes**: `PHOSPHOR` (default) / `AMBER` / `ICE` / `VIOLET` / `CRIMSON` / `MONO`. Cycle with `Fn + Aa` on the main screen or press `T` in the host menu; saved to NVS automatically.
+- 📟 **Top & bottom HUD dashboard**: big mode badge (RUN/PRO/TEXT/CASL), live speed `x.xxX`, battery voltage + 5-bar gauge, 17 G850 status indicators.
+- 🚨 **ERROR rescue**: on the ROM's error screen, press ENTER once more to auto-CLS and recover; the bottom bar blinks `ERROR > PRESS ENTER TO CLEAR` (fixes the classic `BEEP` → `ERROR 10` lock-up in RUN mode).
+- ⌨️ **Complete 82-key mapping**: Cardputer ADV 56-key TCA8418 keyboard, base layer + `Fn` layer; arrow keys, CLS, OFF and scientific keys all covered.
+- 🛠️ **Host menu**: long-press `ESC` for 900 ms (FILES / ROM / SIO / MON / AUDIO / SYS); `Fn + Space` cycles view (FULL 1:1 / HOST UI / FIT).
+- 🔊 **Buzzer**: G850 BEEP pin → M5.Speaker; `BEEP 3` really beeps.
+- 💾 **ROM import from SD**: put `G850.ROM` in the microSD root and flash it into the `g850rom` partition from menu `1 FILES` (XIP mapping, no PSRAM needed).
+- 📡 **SIO bridge**: EXT 14P (G13 TX / G15 RX, 1200 8N1) plus serial debug commands (`m` menu, `c` true-color screenshot, `k` key injection, `t` theme, `v` view, `W` upload ROM).
 
-## 📦 烧录说明
+## 📦 Flashing
 
-- **已刷过本工程（已有引导程序 + 分区表）的 Cardputer ADV**：
+- **Cardputer ADV already flashed with this project (bootloader + partition table present)**:
   ```bash
   esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin
   ```
-- **全新机器 / 想从零完整烧录**：建议克隆仓库，用 PlatformIO 执行 `pio run -t upload`（会一并烧写 bootloader、分区表和固件）
-- 分区表为 8MB Flash：`nvs 0x9000/0x5000`、`otadata 0xe000/0x2000`、`app0 0x10000/0x400000`、`g850rom 0x410000/0x60000`、`storage 0x470000/0x390000`
+- **Brand-new device / full flash from scratch**: clone the repo and run `pio run -t upload` with PlatformIO (writes bootloader, partition table and firmware together).
+- Partition table for 8 MB flash: `nvs 0x9000/0x5000`, `otadata 0xe000/0x2000`, `app0 0x10000/0x400000`, `g850rom 0x410000/0x60000`, `storage 0x470000/0x390000`.
 
-## 🔑 上手指南
+## 🔑 Quick start
 
-- 首次开机若屏幕显示 `MEMORY CLEAR O.K.? (Y/N)`：按 `Y`，再按空格进入 RUN 模式
-- 放 ROM：microSD 根目录放 `G850.ROM` → 长按 `ESC` 进菜单 → `1 FILES` → `Enter`
-- 主题：`Fn + Aa` 循环；视图：`Fn + Space` 循环
-- 真机 ROM 在 RUN 模式下 `BEEP` 不带参数必然 `ERROR 10`（真机也会故意无视按键直到 CLS），本固件报错后按回车即清屏复活
+- First boot shows `MEMORY CLEAR O.K.? (Y/N)`: press `Y`, then SPACE to enter RUN mode.
+- Load a ROM: copy `G850.ROM` to the microSD root → long-press `ESC` for the menu → `1 FILES` → `Enter`.
+- Themes: `Fn + Aa` cycles; view: `Fn + Space` cycles.
+- On real ROMs, `BEEP` without arguments always triggers `ERROR 10` in RUN mode (the real machine ignores keys until CLS too). After the error, just press ENTER to clear and recover.
 
-## ⚖️ 许可与致谢
+## ⚖️ License & Credits
 
-- 本项目以 **GPL-2.0-or-later** 发布，详见仓库 `LICENSE` 与 `THIRD_PARTY_NOTICES.md`
-- 模拟器核心：[litchi-gh/pc-g850_emulator_pockecom](https://github.com/litchi-gh/pc-g850_emulator_pockecom)；Z80：[superzazu/z80](https://github.com/superzazu/z80)（MIT）
-- **ROM 不在本 Release / 本仓库内**，版权归 SHARP 所有 📼
+- Released under **GPL-2.0-or-later**; see `LICENSE` and `THIRD_PARTY_NOTICES.md` in the repository.
+- Emulator core: [litchi-gh/pc-g850_emulator_pockecom](https://github.com/litchi-gh/pc-g850_emulator_pockecom); Z80: [superzazu/z80](https://github.com/superzazu/z80) (MIT).
+- **ROMs are NOT included in this release or repository**; SHARP retains all ROM copyrights 📼

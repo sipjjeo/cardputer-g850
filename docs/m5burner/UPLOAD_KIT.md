@@ -14,20 +14,20 @@
 | **FirmWare** | 本目录下 `cardputer-adv-g850-v0.16-merged.bin`（759,856 字节，含 bootloader@0x0 + 分区表@0x8000 + 固件@0x10000，从 0x0 整包烧录）<br>⚠️ 若上传器拒收单文件，就先用 M5Burner 给机器刷好固件，再用 `USER CUSTOM → Export Firmware` 导出官方格式包作为 FirmWare 上传 |
 | **Cover** | 本目录下 `cover.png`（1200×800，3:2，2.1 MB）或 `cover.jpg`（268 KB，更保险）；方图备用 `cover_square.png` / `cover_square.jpg` |
 
-## 二、Description（可直接复制，中英双语）
+## 二、Description（English, copy-paste ready）
 
 ```
-🕹️ 把夏普 SHARP PC-G850 口袋电脑塞进 Cardputer ADV！
-A SHARP PC-G850 pocket computer emulator for M5Stack Cardputer ADV (ESP32-S3FN8, 8MB Flash, NO PSRAM).
+🕹️ A SHARP PC-G850 pocket computer emulator for M5Stack Cardputer ADV
+(ESP32-S3FN8, 8MB Flash, NO PSRAM).
 
 ✨ fw0.16 highlights
 • 1:1 pixel 144x48 retro LCD + live HUD (mode / speed / battery / 17 G850 status symbols)
 • 6 themes: PHOSPHOR / AMBER / ICE / VIOLET / CRIMSON / MONO (Fn+Aa or T in menu, saved to NVS)
 • Full 82-key G850 layout (base + Fn layer), host menu (long-press ESC), SIO bridge, buzzer
 • ERROR rescue: after ERROR 10 just press ENTER again to auto-CLS and revive
-• 6 themes, Fn+Space to cycle view (FULL 1:1 / HOST UI / FIT)
+• Fn+Space cycles view: FULL 1:1 / HOST UI / FIT
 
-⚠️ ROM NOT INCLUDED / 不含 ROM
+⚠️ ROM NOT INCLUDED
 SHARP PC-G850 ROM is copyrighted. Dump your own ROM, name it G850.ROM and put it in the microSD root,
 then long-press ESC → 1 FILES → Enter to flash it into the g850rom partition. First boot asks
 "MEMORY CLEAR O.K.? (Y/N)": press Y then SPACE to enter RUN mode.
