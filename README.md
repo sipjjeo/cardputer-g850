@@ -1,20 +1,44 @@
-# 🕹️ Cardputer-ADV × SHARP PC-G850 模拟器
+# 🕹️ SHARP PC-G850 模拟器 · Cardputer ADV / Cardputer Zero 双平台
 
 ![PlatformIO](https://img.shields.io/badge/PlatformIO-ESP32--S3-green?logo=platformio)
-![Board](https://img.shields.io/badge/board-M5Stack%20Cardputer%20ADV-orange)
+![Zero](https://img.shields.io/badge/Zero-Debian%20aarch64-orange)
+![Board](https://img.shields.io/badge/board-M5Stack%20Cardputer%20ADV%20%2F%20Zero-blueviolet)
 ![LCD](https://img.shields.io/badge/LCD-144%C3%9748%201%3A1-blueviolet)
 ![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)
 ![ROM](https://img.shields.io/badge/ROM-NOT%20INCLUDED-red)
 [![Release](https://img.shields.io/github/v/release/sipjjeo/cardputer-adv-g850)](https://github.com/sipjjeo/cardputer-adv-g850/releases/latest)
 
-> 🕰️ **1999 年的夏普口袋电脑，2026 年的机械键盘小电脑，硬生生通过 ESP32-S3 对上眼了。**
+> 🕰️ **1990 年代的夏普口袋电脑，被两套现役 M5Stack 硬件重新跑了起来：一套 ESP32-S3 单片机固件，一套 Linux aarch64 掌机应用。**
 
-把 **SHARP PC-G850** 系列口袋电脑模拟器移植到 **M5Stack Cardputer ADV**（ESP32-S3FN8，8MB Flash，**无 PSRAM**，240×135 ST7789V2，56 键 TCA8418，microSD）上。
+本项目把 **SHARP PC-G850** 系列口袋电脑模拟器分别移植到：
+
+- **M5Stack Cardputer ADV**（ESP32-S3FN8，8 MB Flash，无 PSRAM，240×135 ST7789V2，56 键 TCA8418，microSD）——单片机固件，真机 ROM 直接 XIP 跑在 flash 分区里；
+- **M5Stack Cardputer Zero**（RP3A0 四核 Cortex-A53，512 MB LPDDR2，1.9 寸 320×170 ST7789v3，46 键 TCA8418）——原生 Linux fbdev + evdev 应用，打包为 `.deb` 装进 APPLaunch。
+
+📖 **机型背景与复刻原因**：见 [docs/PC-G850V.md](docs/PC-G850V.md) —— PC-G850V 规格、年代谱系、为什么选 Cardputer Zero 做现代复刻。
+
+## 📌 两条移植线一览
+
+| | Cardputer ADV（单片机固件） | Cardputer Zero（Linux 应用） |
+|---|---|---|
+| 目录 | `src/`、`tools/`、`platformio.ini` | [`zero/`](zero/) |
+| 运行形态 | ESP32-S3 Arduino 固件，ROM 分区 XIP | Debian aarch64 `.deb`，APPLaunch 启动 |
+| 屏幕 | 240×135，1:1 居中 144×48 LCD + 上下 HUD | 320×170 面板 UI，6 主题 + 3 塑料质感 + 8 页菜单 |
+| 键盘 | 56 键 TCA8418，基础层 + Fn 层 | 46 键 TCA8418，Sym / Fn / Alt / Ctrl 多层映射 |
+| 编译 | PlatformIO `pio run` | 交叉编译 `make BUILD=build/arm64` |
+| 文档 | 本 README 下文 | [`zero/README.md`](zero/README.md) |
+| Release 资产 | `cardputer-adv-g850-*.bin` 固件 | `g850zero_*_arm64.deb` + 图标 |
+
+> ⚠️ **ROM 不随仓库分发**：SHARP PC-G850 系列 ROM 受版权保护，仓库内没有、也不会提供下载链接。请从自己合法拥有的真机 dump。
+
+---
+
+# 1. Cardputer ADV（ESP32-S3 固件）
+
+把 PC-G850 模拟器移植到 **M5Stack Cardputer ADV**（ESP32-S3FN8，8 MB Flash，**无 PSRAM**，240×135 ST7789V2，56 键 TCA8418，microSD）上。
 真机 ROM 直接 XIP 跑在 flash 分区里，一分钱 PSRAM 都不花 💸；屏幕中间是 **1:1 像素的 144×48 复古液晶玻璃**，上下黑边直接改造成带 6 套皮肤的「电竞 HUD 仪表盘」📟✨
 
 ![主界面 · PHOSPHOR 主题](docs/img/theme_phosphor.png)
-
----
 
 ## 🤩 这玩意儿能干嘛
 
@@ -27,8 +51,6 @@
 - 📡 **SIO 桥接**：EXT 14P（G13 TX / G15 RX）1200 8N1，模拟 G850 的 11 针串口
 - 🛠️ **主机菜单 & 串口调试**：长按 ESC 900ms 呼出 6 卡片菜单（FILES/ROM/SIO/MON/AUDIO/SYS），串口 `c` 指令还能 4-bit 真彩抓屏
 - 🤡 **贴心（且还原）的 ERROR 10 救援**：真机 RUN 模式下 `BEEP` 不带参数会报 ERROR 10 然后摆烂不认键；本固件检测到 ERROR 画面时，**再按一次回车 = 自动按 CLS** 满血复活，并闪字提示 `ERROR > PRESS ENTER TO CLEAR`
-
----
 
 ## 📸 六套皮肤，随便挑
 
@@ -48,8 +70,6 @@
 
 ![ERROR 提示](docs/img/error_hint.png)
 ![恢复计算](docs/img/recovered.png)
-
----
 
 ## 🕹️ 按键指南（背不下来就截图）
 
@@ -88,8 +108,6 @@
 
 > ⚠️ `Fn + Space` 的 FIT 模式会把 144×48 放大到 240 宽（×1.667 最近邻），好看但糊；想原汁原味请留在 **FULL 1:1**。
 
----
-
 ## 🔧 编译 & 烧录（PlatformIO）
 
 ```bash
@@ -108,8 +126,6 @@ pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 - 编译产物：RAM ~28.3%（92KB），Flash ~15.9%（666KB），8MB 机器毫无压力 🐘
 - 附带 GitHub Actions（[`.github/workflows/build.yml`](.github/workflows/build.yml)），push 即自动编译出 `firmware.bin`
 
----
-
 ## 💾 ROM 怎么放（本仓库不包含 ROM！）
 
 **法律提示 🚨：** SHARP PC-G850 的 ROM 受版权保护，仓库里没有、也不会提供、也别问我要下载链接 🙅
@@ -121,8 +137,6 @@ pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 
 也可以用串口 `W` 指令直接通过 USB CDC 把 ROM 写进 SD 并刷分区（见 `tools/upload_rom_serial.ps1`）。
 支持大小：`0x4000` ~ `0x60000`，16KB 对齐（或带 64 字节 RAM 初始头）。
-
----
 
 ## 🧠 技术内幕（一句话版）
 
@@ -146,8 +160,6 @@ tools/                    主机模拟器 / 截图转换 / 串口小工具
 docs/img/                 README 截图
 ```
 
----
-
 ## 🐙 搞怪 FAQ
 
 **Q: 我输入 `beep` 回车后屏幕写着 `ERROR 10`，然后按回车/字母都没反应，是不是卡死了？😱**
@@ -168,8 +180,6 @@ A: 能！ROM 里的 BASIC、C 编译器（CASL 等）都是原汁原味的，换
 **Q: 升级固件会丢我的主题/视图设置吗？**
 A: 不会，都在 NVS 的 `g850` 命名空间里（`theme`、`view`、`romsz`、`romname`）。除非你 `pio run -t erase` 💣。
 
----
-
 ## 📡 SIO 桥接（给硬核玩家的彩蛋）
 
 - 引脚：EXT 14P 的 **G13 = TX，G15 = RX**，1200 8N1，无流控
@@ -177,6 +187,16 @@ A: 不会，都在 NVS 的 `g850` 命名空间里（`theme`、`view`、`romsz`�
 - 想接真机 PC-G850 的 11 针串口？**不是直连！** G850 那边是 RS-232C 电平逻辑，需要 74HCT14 反相 + 分压/电平转换，别把 5V 怼进 ESP32 😵；接另一块 UART 模块或 USB-TTL 则直接可用
 
 ---
+
+# 2. Cardputer Zero（Linux aarch64 应用）
+
+`zero/` 目录是同一模拟器核心的 **原生 Linux 移植**：不套 LVGL/SDL，直接 `/dev/fbN` 帧缓冲（自动探测，优先 st7789/mipi/panel/dbid，实测 320×170）+ 原生 evdev 键盘输入，打包成 APPLaunch 可安装的 `.deb`。
+
+- 320×170 RGB565 面板 UI：塑料颗粒质感、倒角阴影、LCD 扫描线、6 套屏幕主题、3 种塑料外壳质感、8 页菜单；
+- 46 键 TCA8418 键盘经 Sym / Fn / Alt / Ctrl 多层映射覆盖 G850 全部 82 键；
+- 支持无头自测：`--selftest` 48 项断言，真机 uinput 码流注入验证打印符号、速度切换、菜单、Esc 退出全通过。
+
+📄 完整构建、打包、安装、键位表与真机验证记录：[`zero/README.md`](zero/README.md)。
 
 ## ⚖️ 致谢与许可证
 
@@ -186,4 +206,4 @@ A: 不会，都在 NVS 的 `g850` 命名空间里（`theme`、`view`、`romsz`�
 - 本项目整体以 **GPL-2.0-or-later** 发布，详见 [`LICENSE`](LICENSE) 与 [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md)
 - **ROM 不在本仓库内**，版权归 SHARP 所有 📼
 
-> 用爱发电，用 ESP32 考古 🦕 玩得开心！
+> 用爱发电，用现代掌机考古 🦕 玩得开心！

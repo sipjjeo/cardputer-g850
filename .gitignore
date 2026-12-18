@@ -40,3 +40,26 @@ tools/gen_font.js
 tools/host_sim_orig*
 
 /host*.png
+
+# --- Zero (Cardputer Zero) Linux port ---
+# 交叉编译产物与打包二进制
+zero/build/
+*.deb
+
+# 帧缓冲原始转储（可由 raw2png.py 再生）
+zero/**/*.raw
+
+# 图标中间稿（只保留最终 assets/ 与 docs/icon 预览）
+zero/docs/icon/icon_composed.png
+zero/docs/icon/icon_src.png
+zero/docs/icon/icon_256.png
+zero/docs/icon/screen_blank*.png
+
+# 内核模块编译产物与调试放大截图
+zero/tools/*.ko
+zero/tools/right_side.png
+zero/tools/row*.png
+zero/tools/zoom_*.png
+
+# 一次性真机带机脚本（绑定特定设备与本地路径，不入库）
+zero/tools/device_*.py

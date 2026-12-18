@@ -1,0 +1,7 @@
+#!/bin/sh
+# APPLaunch wrapper for PC-G850 (g850zero). Must stay LF-only with mode 755.
+set -eu
+ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+CONF="${XDG_CONFIG_HOME:-$HOME/.config}/g850zero/g850zero.conf"
+mkdir -p "$(dirname -- "$CONF")" 2>/dev/null || true
+exec "$ROOT/bin/g850zero" --data-dir "$ROOT/share/g850zero" --conf "$CONF" "$@"

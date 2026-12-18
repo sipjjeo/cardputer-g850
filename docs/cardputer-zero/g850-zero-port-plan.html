@@ -1,0 +1,1232 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>PC-G850 → Cardputer Zero · 1:1 像素 UI v0.4（完整菜单系统）</title>
+<style>
+  :root{
+    --bg:#06090d; --panel:#0c1218; --panel2:#111a23; --line:#1e2b38;
+    --fg:#d7e3ee; --muted:#8aa0b3; --accent:#39ff14; --accent2:#4dd7ff;
+    --amber:#ffb000; --violet:#b388ff; --crimson:#ff4d6d;
+    --mono:"JetBrains Mono","Cascadia Mono","SF Mono",Consolas,"Courier New",monospace;
+    --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei","Noto Sans SC",sans-serif;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:
+      radial-gradient(1200px 500px at 15% -10%, #0d2a18 0%, transparent 60%),
+      radial-gradient(1000px 500px at 90% 0%, #08202b 0%, transparent 55%),
+      var(--bg);
+    color:var(--fg);font-family:var(--sans);line-height:1.75;font-size:15px}
+  a{color:var(--accent2);text-decoration:none}
+  a:hover{text-decoration:underline}
+  header.nav{position:sticky;top:0;z-index:50;background:rgba(6,9,13,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+  .nav-inner{max-width:1120px;margin:0 auto;padding:10px 18px;display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center}
+  .nav-brand{font-family:var(--mono);font-weight:700;color:var(--accent);letter-spacing:.5px;margin-right:8px;white-space:nowrap}
+  .nav a.navlink{font-size:13px;color:var(--muted);padding:2px 4px;white-space:nowrap}
+  .nav a.navlink:hover{color:var(--accent);text-decoration:none}
+  main{max-width:1120px;margin:0 auto;padding:0 18px 64px}
+  .hero{padding:44px 0 14px}
+  .hero h1{font-size:clamp(25px,4vw,37px);line-height:1.28;margin:0 0 10px;letter-spacing:.2px}
+  .hero h1 .grad{background:linear-gradient(90deg,#39ff14,#4dd7ff 55%,#b388ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+  .hero p.sub{color:var(--muted);margin:0 0 16px;max-width:860px}
+  .tag{display:inline-block;font-family:var(--mono);font-size:12px;padding:2px 9px;border:1px solid var(--line);border-radius:4px;color:var(--accent);background:#0b1a10;margin:0 6px 6px 0;white-space:nowrap}
+  .tag.warn{color:var(--amber);background:#1a1206;border-color:#3a2c10}
+  .tag.info{color:var(--accent2);background:#06141b;border-color:#12303c}
+  .tag.crim{color:var(--crimson);background:#1c070b;border-color:#3c141c}
+  h2{font-size:21px;margin:44px 0 12px;padding-left:12px;border-left:4px solid var(--accent);letter-spacing:.3px}
+  h3{font-size:16px;margin:24px 0 8px;color:#eaf3fb}
+  h3 .dot{color:var(--accent);font-family:var(--mono);margin-right:6px}
+  p{margin:8px 0}
+  .muted{color:var(--muted)}
+  .small{font-size:13px}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px 16px;margin:10px 0}
+  .grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px}
+  .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px}
+  .card h4{margin:0 0 6px;font-size:15px;color:#eaf3fb}
+  .card ul{margin:4px 0 0;padding-left:18px}
+  .card li{margin:4px 0}
+  .k{font-family:var(--mono);font-size:.88em;background:#0a1219;border:1px solid var(--line);border-radius:4px;padding:1px 6px;color:#cfe8ff;white-space:nowrap}
+  .k.g{color:#9be8a4;border-color:#1d3a24}
+  .k.a{color:#ffcf7a;border-color:#3a2c10}
+  .k.c{color:#a9e6ff;border-color:#12303c}
+  table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+  th,td{border:1px solid var(--line);padding:7px 9px;text-align:left;vertical-align:top}
+  th{background:#0b141c;color:#cfe0ee;font-weight:600;white-space:nowrap}
+  tr:nth-child(even) td{background:#080e14}
+  td code,th code{font-family:var(--mono);font-size:12.5px;color:#cfe8ff}
+  .scroll-x{overflow-x:auto;border-radius:8px}
+  .chip{display:inline-block;font-family:var(--mono);font-size:12px;padding:1px 7px;border-radius:4px;margin:1px 4px 1px 0;white-space:nowrap;border:1px solid var(--line)}
+  .chip.base{color:#cfe0ee}
+  .chip.sym{color:#a9e6ff;border-color:#12303c;background:#06141b}
+  .chip.fn{color:#ffcf7a;border-color:#3a2c10;background:#1a1206}
+  .chip.alt{color:#d5b8ff;border-color:#3a2a55;background:#130b20}
+  .chip.ctrl{color:#ff9aae;border-color:#3c141c;background:#1c070b}
+  .note{border-left:3px solid var(--amber);background:#151005;padding:10px 14px;border-radius:0 8px 8px 0;margin:12px 0;font-size:13.5px}
+  .note.blue{border-left-color:var(--accent2);background:#06141b}
+  .note.green{border-left-color:var(--accent);background:#07150b}
+  .arch{font-family:var(--mono);font-size:12.5px;line-height:1.6;background:#0a1017;border:1px solid var(--line);border-radius:10px;padding:14px 16px;overflow-x:auto;white-space:pre;color:#c9dcec}
+  .proto-wrap{background:#05080b;border:1px solid var(--line);border-radius:12px;padding:16px}
+  .screen-stage{display:flex;justify-content:center;align-items:center;overflow:auto;padding:12px 0;min-height:200px}
+  canvas#screen{image-rendering:pixelated;image-rendering:crisp-edges;background:#04070a;border:1px solid #223244;box-shadow:0 0 0 3px #0a0f15;display:block;cursor:crosshair}
+  canvas#screen:focus{outline:2px solid #4dd7ff;outline-offset:3px}
+  .readout{font-family:var(--mono);font-size:12px;color:var(--muted);margin-top:8px;text-align:center;min-height:18px}
+  .readout b{color:var(--accent)}
+  .controls{display:flex;flex-wrap:wrap;gap:10px 16px;margin-top:12px;align-items:flex-start}
+  .ctrl-group{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+  .ctrl-label{font-size:11.5px;color:var(--muted);font-family:var(--mono);margin-right:2px;letter-spacing:.5px}
+  .btn{font-family:var(--mono);font-size:12.5px;color:#cfe0ee;background:#0d1620;border:1px solid #223244;border-radius:6px;padding:5px 9px;cursor:pointer;transition:.12s}
+  .btn:hover{border-color:#3d5a78}
+  .btn.active{background:#12301b;border-color:#39ff14;color:#9be8a4}
+  .btn.zoom.active{background:#0b2230;border-color:#4dd7ff;color:#a9e6ff}
+  .btn.nav{min-width:34px;text-align:center}
+  .btn.lay-sym.active{background:#06202a;border-color:#4dd7ff;color:#a9e6ff}
+  .btn.lay-fn.active{background:#2a1c06;border-color:#ffb000;color:#ffcf7a}
+  .btn.lay-alt.active{background:#1d1233;border-color:#b388ff;color:#d5b8ff}
+  .btn.lay-ctrl.active{background:#2c0c14;border-color:#ff4d6d;color:#ff9aae}
+  .swatch{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:5px;vertical-align:middle;border:1px solid rgba(255,255,255,.25)}
+  .steps{display:grid;gap:8px;margin:10px 0}
+  .step{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:10px 14px}
+  .step .sn{font-family:var(--mono);color:var(--accent);font-weight:700;margin-right:8px}
+  footer{margin-top:48px;padding-top:16px;border-top:1px solid var(--line);color:var(--muted);font-size:12.5px}
+</style>
+</head>
+<body>
+
+<header class="nav">
+  <div class="nav-inner">
+    <span class="nav-brand">G850·ZERO · 1:1</span>
+    <a class="navlink" href="#s-a">1:1 说明</a>
+    <a class="navlink" href="#s-skin">机身 &amp; 条纹</a>
+    <a class="navlink" href="#s-menu">菜单系统</a>
+    <a class="navlink" href="#s-spec">像素规格</a>
+    <a class="navlink" href="#s-proto">交互原型</a>
+    <a class="navlink" href="#s-keys">键位</a>
+    <a class="navlink" href="#s-plan">路线</a>
+  </div>
+</header>
+
+<main>
+
+<section class="hero">
+  <div>
+    <span class="tag">v0.4 · 1:1 像素帧缓冲</span>
+    <span class="tag info">完整菜单系统（8 页 + 确认框）</span>
+    <span class="tag warn">塑料机身 · LCD 条纹 · 可键控原型</span>
+  </div>
+  <h1>菜单系统补全：<br><span class="grad">8 个页面、5 个页签、全可 1:1 交互</span></h1>
+  <p class="sub">在 v0.3 塑料机身 + LCD 条纹的基础上，把菜单从“一个示意浮层”补成<b>完整设计</b>：ROOT 八项（ROM FILE / THEME / DISPLAY / KEYMAP / SPEED / AUDIO / SYSTEM / ABOUT）、各自的子页、EXIT 确认框、Toast 提示、配置持久化——全部在 320×170 原生像素里按 5×7 点阵重画；下方原型可直接用鼠标按钮或键盘方向键 + Enter + Esc 真实操作。</p>
+</section>
+
+<!-- ================= 1:1 ================= -->
+<h2 id="s-a">✅ 严格 1:1 的三个层面</h2>
+<div class="grid3">
+  <div class="card">
+    <h4>1️⃣ 画布 ↔ 面板</h4>
+    <p class="small">Canvas backing store 就是 <b>320×170</b>，每个 <code>fillRect</code> 对应 Linux 里 <code>mmap</code> 显存的 1 个 RGB565 像素。VIEW 的 1× 视图就是真机实际大小，2×/3× 只是 CSS 整数最近邻放大。</p>
+  </div>
+  <div class="card">
+    <h4>2️⃣ 点阵 ↔ 屏幕</h4>
+    <p class="small">G850 144×48 dots 整数落进 FIT 2× 的 <b>288×96</b> 视口（1 dot = 2×2 px）；WIDE 用 floor 整数查表；1× 点对点。字形是内置 5×7 点阵（HUD 1×，LCD 2× 点）。</p>
+  </div>
+  <div class="card">
+    <h4>3️⃣ 验收</h4>
+    <p class="small">真机 <code>dd if=/dev/fbN bs=640 count=170</code> 抓帧转 320×170 PNG，与原型同状态逐像素比对，diff 应为 0（光标闪烁相位除外）。颗粒由固定种子 LCG 生成（可复现），固件预生成 32×32 瓦片平铺即可。</p>
+  </div>
+</div>
+
+<!-- ================= 机身 & 条纹 ================= -->
+<h2 id="s-skin">🧱 塑料机身 + 倒角 + LCD 条纹（v0.3 已定）</h2>
+<div class="grid2">
+  <div class="card">
+    <h4>🏭 塑料面板</h4>
+    <ul class="small">
+      <li>三套机壳：<b>GRAPHITE</b>（#34383F，默认）、<b>BEIGE</b>（#CDC4AE）、<b>SMOKE</b>（#1A1D21）；逐像素 LCG 颗粒（±4~8），固定种子。</li>
+      <li>倒角：上/左 1px 高光、下/右 1px 阴影；顶栏暗槽 y=21 + 亮边 y=22；底栏暗槽 y=147 + 亮边 y=148；左上打光。</li>
+      <li>HUD 文字用“丝印墨色”：石墨/烟熏浅灰白，米灰深墨色；模式/层/页签芯片仍用主题 accent 发光标签。</li>
+    </ul>
+  </div>
+  <div class="card">
+    <h4>🖼️ 屏幕窗 &amp; LCD 条纹</h4>
+    <ul class="small">
+      <li>凸筋 2px（上/左亮、下/右暗）+ 凹槽 2px（上/左深、下/右亮），视口 <b>(16,37) 288×96</b>；角标改为塑料亮边色。</li>
+      <li>LCD 内：每 2 行压暗 1 行（12% 黑）+ 每个 dot 列起点 1px 竖缝（6% 黑），均随 FIT/WIDE/1× 对齐 dot 边界；可在 DISPLAY 页开关。</li>
+    </ul>
+  </div>
+</div>
+
+<!-- ================= 菜单系统 ================= -->
+<h2 id="s-menu">🧭 菜单系统全景（完整版）</h2>
+
+<h3><span class="dot">▍</span>1. 结构树</h3>
+<div class="arch">G850 MENU  (Ctrl+Enter 打开 / Esc 逐级返回 / 根页面 Esc 关闭)
+│
+├─ 1 ROM FILE ── 扫描到的 *.rom 列表 → Enter 载入并冷启动（Toast: ROM LOADED）
+├─ 2 THEME ───── 左列 SCREEN THEME（6 选 1，实时预览） + 右列 PLASTIC FINISH（3 选 1，实时预览）
+├─ 3 DISPLAY ─── LCD SCALE: FIT 2X / WIDE 2.22X / 1X · LCD STRIPES: ON/OFF · GRID 10PX: ON/OFF
+├─ 4 KEYMAP ──── 五页签键位热图 BASE | SYM | FN | ALT | CTRL（←→ 切页签）
+├─ 5 SPEED ───── 1.00X / 1.50X / 2.00X / 3.00X / 5.00X + PAUSE ON/OFF（HUD 实时显示）
+├─ 6 AUDIO ───── MUTE / VOLUME 0-10 / BEEP SOUND（真机走 ALSA，M4 阶段）
+├─ 7 SYSTEM ──── SOFT RESET · RELEASE KEY LOCKS · SAVE CONFIG · EXIT TO APPLAUNCH
+│                  └─ EXIT 确认框：EXIT TO APPLAUNCH?  [ NO ]  [ YES ]（默认 NO 防误触）
+└─ 8 ABOUT ───── 版本 / ROM 名称·大小·Bank / ROM 校验 / 宿主 / 屏幕 / 速度·FPS·电量 / 许可
+
+全局反馈：Toast 1.2s（底部留白区居中芯片） · 底部塑料栏随页面切换操作提示 · 顶栏中央显示 MENU 芯片</div>
+
+<h3><span class="dot">▍</span>2. 导航约定（键盘 / 物理键）</h3>
+<div class="scroll-x">
+<table>
+  <tr><th>操作</th><th>按键</th><th>说明</th></tr>
+  <tr><td>打开菜单</td><td><span class="k">Ctrl+Enter</span></td><td>任意时刻（模拟器运行画面）；顶栏中央亮起 <code>MENU</code> 芯片</td></tr>
+  <tr><td>移动焦点</td><td><span class="k">↑ ↓</span>（物理：Fn+F / Fn+X）</td><td>列表项循环（首尾相接）</td></tr>
+  <tr><td>调整 / 切页签 / 选按钮</td><td><span class="k">← →</span>（物理：Fn+Z / Fn+C）</td><td>切值、切换 KEYMAP 五页签、EXIT 框选 NO/YES</td></tr>
+  <tr><td>确认 / 进入子页</td><td><span class="k">Enter（OK）</span></td><td>进入子页、应用、执行动作、确认退出</td></tr>
+  <tr><td>返回上一级</td><td><span class="k">Esc 短按</span></td><td>子页 → ROOT → 关闭菜单；EXIT 框 Esc = 取消回 SYSTEM</td></tr>
+  <tr><td>直接退出到 APPLaunch</td><td><span class="k">Ctrl+X</span> 或在 SYSTEM/EXIT 确认</td><td>短按 Esc 在模拟器画面= BREAK，不会误退</td></tr>
+</table>
+</div>
+
+<h3><span class="dot">▍</span>3. 各页面功能规格</h3>
+<div class="scroll-x">
+<table>
+  <tr><th>页面</th><th>列表项 / 内容</th><th>← →</th><th>OK (Enter)</th><th>备注</th></tr>
+  <tr><td><b>ROOT</b></td><td>1 ROM FILE · 2 THEME · 3 DISPLAY · 4 KEYMAP · 5 SPEED · 6 AUDIO · 7 SYSTEM · 8 ABOUT</td><td>—</td><td>进入子页</td><td>左列 8 项（y=32 起，步进 13）；分隔线 x=124；右侧详情窗随焦点联动（标题 accent + 4~7 行要点）</td></tr>
+  <tr><td><b>ROM FILE</b></td><td>扫描到的 ROM 列表：名称 / 大小 / Bank 数 / <code>OK</code> 状态；下方详情：SIZE、HASH、PATH、载入提示</td><td>—</td><td>载入所选 ROM → 冷启动 G850 + Toast <code>ROM LOADED: xxx</code></td><td>扫描目录：<code>~/.local/share/g850zero/</code> → <code>/media/*/</code>（SD）→ <code>share/g850zero/ROM/</code>；校验 0x4000–0x60000 且 16KB 对齐；无 ROM 时显示 <code>NO ROM FOUND</code> + 放置指引</td></tr>
+  <tr><td><b>THEME</b></td><td>左：SCREEN THEME 六选一（PHOSPHOR / AMBER / ICE / VIOLET / CRIMSON / MONO，带色块）；右：PLASTIC FINISH 三选一（GRAPHITE / BEIGE / SMOKE）</td><td>在当前组内循环切换（实时预览）</td><td>应用（已实时生效，Toast 确认）</td><td>选中行 accent 高亮；LCD 与机身即时变化；退出菜单保留选择并落盘</td></tr>
+  <tr><td><b>DISPLAY</b></td><td>LCD SCALE · LCD STRIPES · GRID 10PX；下方实时显示 VIEWPORT 几何</td><td>切换值</td><td>切换值</td><td>SCALE 循环 FIT 2X → WIDE 2.22X → 1X（重建塑料背景凸筋/凹槽位置）；STRIPES 开关 LCD 条纹；GRID 为调试叠加层（10px）</td></tr>
+  <tr><td><b>KEYMAP</b></td><td>五页签：BASE / SYM / FN / ALT / CTRL，每页 4~6 行键位速查</td><td>切换页签（循环）</td><td>—</td><td>只读帮助页；内容见下表“KEYMAP 五页签内容”</td></tr>
+  <tr><td><b>SPEED</b></td><td>1.00X AUTHENTIC · 1.50X FAST · 2.00X RECOMMENDED · 3.00X FAST+ · 5.00X TURBO · PAUSE OFF/ON</td><td>速度 −/+（循环 5 档，Toast）</td><td>选中速度 / 切暂停（PAUSE 行）</td><td>顶栏右上实时显示 <code>2.00X</code> 或 <code>PAUSE</code>；物理快捷键 Fn+L/M 速度 −/+，Fn+Q 暂停</td></tr>
+  <tr><td><b>AUDIO</b></td><td>MUTE（OFF/ON）· VOLUME（0/10–10/10）· BEEP SOUND（ON/OFF）</td><td>MUTE/BEEP 切换；VOLUME ±1</td><td>同上（音量 +1）</td><td>真机 ALSA 输出留到 M4；原型仅状态与 Toast <code>MUTE: ON</code> / <code>VOLUME: 7/10</code></td></tr>
+  <tr><td><b>SYSTEM</b></td><td>SOFT RESET (HOT) · RELEASE KEY LOCKS · SAVE CONFIG · EXIT TO APPLAUNCH</td><td>—</td><td>执行动作 / 打开 EXIT 确认框</td><td>前 3 项给 Toast（演示）；<code>RELEASE KEY LOCKS</code> 等价 Ctrl+Z 清粘键；<code>SAVE CONFIG</code> 写用户配置</td></tr>
+  <tr><td><b>EXIT 确认框</b></td><td><code>EXIT TO APPLAUNCH?</code> 两个按钮 [ NO ] [ YES ]，默认焦点 NO</td><td>NO ↔ YES</td><td>YES → 关闭菜单并退出；NO → 回 SYSTEM</td><td>Esc = 取消回 SYSTEM；防误触设计</td></tr>
+  <tr><td><b>ABOUT</b></td><td>8 行只读信息：版本、ROM、HASH、宿主、屏幕、SPEED/FPS/BAT、许可</td><td>—</td><td>—</td><td>随当前状态动态更新 ROM 名与速度</td></tr>
+</table>
+</div>
+
+<h3><span class="dot">▍</span>4. KEYMAP 五页签内容（真机内亦为此英文点阵文案）</h3>
+<div class="grid2">
+  <div class="card"><h4><span class="chip base">BASE</span> 基础层</h4><p class="small"><code>A-Z 0-9 SPACE ENTER BKSP TAB ESC</code>；<code>SHIFT = G850 SHIFT</code>；<code>ESC TAP = BREAK</code>；<code>ESC HOLD 700MS = EXIT</code>；<code>FN+1..0 / O / P = F1..F12</code></p></div>
+  <div class="card"><h4><span class="chip sym">SYM</span> 符号层</h4><p class="small"><code>SYM+V ,  SYM+B .  SYM+N /  SYM+A ;</code> · <code>SYM+Y =  SYM+R -  SYM+T +</code> · <code>SYM+U [  SYM+I ]  SYM+8 *</code> · <code>SYM+9 (  SYM+0 )  (ROM SHIFT STATE)</code> · 单击一次一次性，双击锁存</p></div>
+  <div class="card"><h4><span class="chip fn">FN</span> 内核转义层</h4><p class="small"><code>FN+F/X/Z/C = UP/DOWN/LEFT/RIGHT</code> · <code>FN+1..0 = SIN COS TAN LN LOG SQR SQU HAT FE RCP</code> · <code>FN+O KANA  FN+P PI  FN+BKSP INSERT</code> · <code>FN+K CLS  FN+W/E THEME  FN+Q PAUSE</code> · <code>FN+A/S/D MUTE VOL- VOL+  FN+H HELP</code> · <code>FN+L/M SPEED-+  FN+J SHOT (TBD)</code></p></div>
+  <div class="card"><h4><span class="chip alt">ALT</span> G850 机能层</h4><p class="small"><code>ALT+Q BASIC  W TEXT  E CLS  R 2NDF</code> · <code>ALT+T ANS  Y CONST  U MDF  I CAPS</code> · <code>ALT+M MPLUS  C RCM  D DEG  N NPR</code> · <code>ALT+S INSERT  A ASTER  Z OFF(2X)</code> · <code>ALT+O KANA  P PI (ALIAS)</code></p></div>
+  <div class="card"><h4><span class="chip ctrl">CTRL</span> 模拟器控制层</h4><p class="small"><code>CTRL+ENT MENU  SPACE SCALE  T THEME</code> · <code>CTRL+H HELP  P PAUSE  S SHOT  R RESET</code> · <code>CTRL+L ROM  D SPEED  O MUTE</code> · <code>CTRL+Z RELEASE LOCKS  X QUIT</code> · 菜单内 <code>ESC = BACK</code></p></div>
+  <div class="card"><h4><span class="chip base">GLOBAL</span> Toast 与持久化</h4><p class="small">Toast 文案示例：<code>THEME: AMBER</code>、<code>FINISH: BEIGE</code>、<code>SCALE: WIDE 2.22X</code>、<code>STRIPES: OFF</code>、<code>SPEED: 2.00X</code>、<code>PAUSED</code>、<code>MUTE: ON</code>、<code>VOLUME: 7/10</code>、<code>CONFIG SAVED</code>、<code>ROM LOADED: G850V.ROM</code>。配置文件 <code>~/.config/g850zero/g850zero.conf</code> 键：<code>theme plastic scale stripes grid speed mute volume beep rom_path</code>。</p></div>
+</div>
+
+<!-- ================= 像素规格 ================= -->
+<h2 id="s-spec">📐 像素规格表（FIT 2× 默认档，全部整数坐标）</h2>
+<div class="scroll-x">
+<table>
+  <tr><th>元素</th><th>坐标 / 尺寸 (px)</th><th>规格</th></tr>
+  <tr><td>塑料背景</td><td>(0,0) 320×170</td><td>底色 + LCG 颗粒；外沿上/左浅 1px，下/右深 1px</td></tr>
+  <tr><td>顶栏面板</td><td>y 0–21（22px）</td><td>下沿 y=21 暗槽 + y=22 亮边；LED (37,9) 5×5 灯圈 + (38,10) 3×3 accent 灯芯；<code>G850V</code> (6,7) ink 色；<code>BASIC</code> 芯片 (42,3) 35×16；右对齐 x=313：<code>2.00X</code> · <code>84%</code> · <code>21:42</code></td></tr>
+  <tr><td>中央芯片</td><td>水平居中 y=3 高 16</td><td>accent 实心 + 深色字：菜单打开时显示 <code>MENU</code>；否则按住层时显示 <code>SYM/FN/ALT/CTRL</code></td></tr>
+  <tr><td>屏幕凸筋</td><td>视口外扩 4px 的 2px 圈</td><td>上/左 light，下/右 dark</td></tr>
+  <tr><td>玻璃凹槽</td><td>视口外扩 2px 的 2px 圈</td><td>上/左 #0A0C0E，下/右 light</td></tr>
+  <tr><td><b>G850 LCD 视口</b></td><td><b>(16,37) 288×96</b></td><td>144×48 dots ×2 整数放大；WIDE (0,31) 320×107；1× (88,61) 144×48</td></tr>
+  <tr><td>LCD 条纹</td><td>视口内每 2 行 / 每 dot 列起点</td><td>横：12% 黑；竖：6% 黑 1px</td></tr>
+  <tr><td>底栏面板</td><td>y 148–169（22px）</td><td>y=147 暗槽、y=148 亮边；提示文字 (6,155) ink 色</td></tr>
+  <tr><td><b>菜单遮罩</b></td><td>(0,23) 320×124</td><td>深色 82% 透明压暗，LCD 隐约透出</td></tr>
+  <tr><td><b>菜单面板</b></td><td>(6,26) 308×118</td><td>底色 #080C10 + 1px dim 边框</td></tr>
+  <tr><td>ROOT 布局</td><td>左列 x=10..121，行 y=32 起步进 13（8 项）；选中条 (10,y−2) 110×11 accent；分隔线 x=124 y 30..140；右详情 x=130（标题 y=32 accent，正文 y=48 起步进 11，每行 ≤29 字符）</td><td>文字颜色：选中行 #04070A，未选中 #CFD9E3</td></tr>
+  <tr><td>子页标题</td><td>(12,32) accent</td><td>下划分隔线 y=42，x 10..309</td></tr>
+  <tr><td>THEME 子页</td><td>左列 x=10..158：6 行 y=58 起步进 11（高亮条 148×11）；右列 x=162..308：3 行 y=58 起步进 14（高亮条 146×12）</td><td>分段标题 y=46：SCREEN THEME / PLASTIC FINISH；色块 6×6 + 名称</td></tr>
+  <tr><td>DISPLAY 子页</td><td>3 行 y=52 起步进 18，高亮条 (10,y−3) 300×13；值右对齐至 x=306；几何说明 y=116</td><td>值占位 x≈180 右对齐</td></tr>
+  <tr><td>KEYMAP 子页</td><td>页签 y=46 高 11，x 自 12 起；正文 y=64 起步进 11（≤6 行）</td><td>激活页签 accent 底深色字，其余 #131C26 + dim 边</td></tr>
+  <tr><td>SPEED / SYSTEM 子页</td><td>行 y=52 起：SPEED 步进 12（6 行）、SYSTEM 步进 14（4 行），高亮条 300 宽</td><td>选中行 accent 底深色字</td></tr>
+  <tr><td>AUDIO / ABOUT 子页</td><td>AUDIO：3 行 y=56 起步进 18，注记 y=118；ABOUT：8 行 y=44 起步进 11</td><td>ABOUT 首行 accent</td></tr>
+  <tr><td>EXIT 确认框</td><td>面板 (50,50) 220×70，1px accent 边；标题 (64,62)；按钮 NO (66,88) 76×18、YES (178,88) 76×18</td><td>选中按钮 accent 实心 + 深色字；未选中 #131C26 + dim 边</td></tr>
+  <tr><td>Toast</td><td>水平居中，y=137 高 10</td><td>#0B1016 底 + 1px accent 边，文字 (x+5,139) accent；约 1.2s 后消失</td></tr>
+</table>
+</div>
+
+<h3><span class="dot">▍</span>塑料三选一色板</h3>
+<div class="scroll-x">
+<table>
+  <tr><th>塑料</th><th>base</th><th>light</th><th>dark</th><th>ink</th><th>颗粒</th></tr>
+  <tr><td><span class="swatch" style="background:#34383f"></span><b>GRAPHITE</b>（默认）</td><td><code>#34383F</code></td><td><code>#565D68</code></td><td><code>#22252A</code></td><td><code>#E8EEF4</code></td><td>±7</td></tr>
+  <tr><td><span class="swatch" style="background:#cdc4ae"></span><b>BEIGE</b></td><td><code>#CDC4AE</code></td><td><code>#E4DCC9</code></td><td><code>#8C8270</code></td><td><code>#2B2720</code></td><td>±8</td></tr>
+  <tr><td><span class="swatch" style="background:#1a1d21"></span><b>SMOKE</b></td><td><code>#1A1D21</code></td><td><code>#3A4048</code></td><td><code>#0B0D10</code></td><td><code>#DBE5EE</code></td><td>±4</td></tr>
+</table>
+</div>
+
+<!-- ================= 原型 ================= -->
+<h2 id="s-proto">🕹️ 交互原型：完整菜单可直接玩</h2>
+<p class="small muted"><b>操作方式：</b>点击画布获得键盘焦点后，按真实键盘的 <span class="k">↑ ↓ ← →</span> 移动、<span class="k">Enter</span> 确认、<span class="k">Esc</span> 返回（菜单关闭时按 Enter 打开菜单）；也可以用下方面板里的 <b>OPEN / ▲ ▼ ◀ ▶ / OK / ESC</b> 按钮。菜单里的 THEME / DISPLAY / SPEED 改动都会实时反映到 1:1 画面上（含 HUD 速度、机身塑料、LCD 缩放与条纹）。<b>VIEW</b> 只改 CSS 整数放大（1× = 真机 1:1 实际大小）；鼠标悬停可读逻辑像素坐标与合成色值。</p>
+<div class="proto-wrap">
+  <div class="screen-stage"><canvas id="screen" width="320" height="170" tabindex="0"></canvas></div>
+  <div class="readout" id="readout">把鼠标移到画布上可读取像素：<b>—</b></div>
+  <div class="controls">
+    <div class="ctrl-group" id="grp-zoom"><span class="ctrl-label">VIEW</span>
+      <button class="btn zoom" data-zoom="1">1× = 1:1</button>
+      <button class="btn zoom active" data-zoom="2">2×</button>
+      <button class="btn zoom" data-zoom="3">3×</button>
+    </div>
+    <div class="ctrl-group"><span class="ctrl-label">MENU</span>
+      <button class="btn" id="btn-menu">OPEN MENU</button>
+      <button class="btn nav" data-nav="up">▲</button>
+      <button class="btn nav" data-nav="down">▼</button>
+      <button class="btn nav" data-nav="left">◀</button>
+      <button class="btn nav" data-nav="right">▶</button>
+      <button class="btn nav" data-nav="ok">OK</button>
+      <button class="btn nav" data-nav="esc">ESC</button>
+    </div>
+    <div class="ctrl-group"><span class="ctrl-label">QUICK</span>
+      <button class="btn active" id="btn-stripes">LCD STRIPES</button>
+      <button class="btn" id="btn-grid">GRID 10px</button>
+    </div>
+    <div class="ctrl-group" id="grp-layer"><span class="ctrl-label">LEGEND PREVIEW</span>
+      <button class="btn active" data-layer="none">NONE</button>
+      <button class="btn lay-sym" data-layer="sym">SYM</button>
+      <button class="btn lay-fn" data-layer="fn">FN</button>
+      <button class="btn lay-alt" data-layer="alt">ALT</button>
+      <button class="btn lay-ctrl" data-layer="ctrl">CTRL</button>
+    </div>
+  </div>
+</div>
+<div class="note green small"><b>提示：</b>为了在浏览器里跑通交互，ROM 列表是两枚示例条目（G850V.ROM 352KB / G850.ROM 64KB），SYSTEM 的复位/保存等动作用 Toast 示意——“已退出/已保存”不代表真的执行了固件操作。真机数据（ROM 扫描、电量、ALSA）以 M0 探针结果为准。</div>
+
+<!-- ================= 键位 ================= -->
+<h2 id="s-keys">⌨️ 键位映射（同前，六层输入栈）</h2>
+<p class="small muted">Zero 的 TCA8418 内核驱动管理 SYM / FN 层并直接上报最终 keycode（<span class="k">Fn+F → KEY_UP</span>、<span class="k">Fn+1 → KEY_F1</span>、<span class="k">Sym+V → KEY_COMMA</span>）；只有 Shift / Ctrl / Alt 是真正的修饰码。Base + Shift + Sym + Fn + Alt（G850 机能层）+ Ctrl（模拟器控制层），<b>82 键 100% 可达</b>。</p>
+<div class="grid2">
+  <div class="card">
+    <h4>Fn 层（内核已转义）</h4>
+    <p class="small"><span class="k a">Fn+1..0</span> SIN COS TAN LN LOG SQR SQU HAT FE RCP · <span class="k a">Fn+O/P</span> KANA/PI · <span class="k a">Fn+F/X/Z/C</span> 方向键 · <span class="k a">Fn+Backspace</span> INSERT · <span class="k a">Fn+K</span> CLS · <span class="k a">Fn+W/E</span> 主题上/下 · <span class="k a">Fn+Q</span> 暂停 · <span class="k a">Fn+A/S/D</span> 静音/音量 · <span class="k a">Fn+H</span> 帮助 · <span class="k a">Fn+L/M</span> 速度-/+ · <span class="k a">Fn+J</span> 截图（待实测）</p>
+  </div>
+  <div class="card">
+    <h4>Sym 层（符号）</h4>
+    <p class="small"><span class="k c">Sym+V</span>, <span class="k c">Sym+B</span>. <span class="k c">Sym+N</span>/ <span class="k c">Sym+A</span>; <span class="k c">Sym+Y</span>= <span class="k c">Sym+R</span>- <span class="k c">Sym+T</span>+ <span class="k c">Sym+U</span>[ <span class="k c">Sym+I</span>] <span class="k c">Sym+8</span>* → G850 对应标点键；<span class="k c">Sym+9/0</span> 的 ( ) 与 <span class="k c">Sym+S/G</span> 的 : " 发“主键 + G850 SHIFT/2NDF 态”，具体组合 M0 用真机 ROM 回显校准。</p>
+  </div>
+</div>
+<p class="small muted">全局：<b>Esc</b> 短按 = 关浮层 / <code>GK_BREAK</code>；<b>长按 ~700ms</b> = 退出到 APPLaunch（模拟器画面下）。真机底栏提示同为英文 5×7 点阵，按住 ALT/SYM/FN/CTRL 随动切换。</p>
+
+<!-- ================= 路线 ================= -->
+<h2 id="s-plan">🛠️ 路线与里程碑（不变）</h2>
+<div class="steps">
+  <div class="step"><span class="sn">M0</span>真机探针：evtest 全键码 · <code>/proc/fb</code> 与像素格式 · 电池/时钟 sysfs · ROM 路径权限 · 括号/引号在 ROM 的 GK 组合 · Fn+H/J/Home 是否被 APPLaunch 抢。</div>
+  <div class="step"><span class="sn">M1–M5</span>fbdev+ROM 到 READY → 82 键输入打通 → HUD/主题/塑料机身/条纹/完整菜单 1:1 还原 → 截图/音频/性能 → icon/.desktop/wrapper/.deb(arm64) 打包上机验收。</div>
+</div>
+
+<footer>
+  PC-G850 → Cardputer Zero · 1:1 像素 UI 设计 v0.4（塑料机身 + 倒角 + LCD 条纹 + 完整菜单系统）· 2026-12-18 · 画布 320×170 原生像素，1× 视图 = 真机 1:1。本页为设计原型，非固件实拍；未改动任何移植代码。参考：M5Stack <code>tca8418_m5stack.dts</code>、APPLaunch 键盘映射实现、<code>cardputer-zero-app</code> skill 契约、现有 fw0.16 <code>src/main.cpp</code> / <code>src/core/g850.h</code>。
+</footer>
+
+</main>
+
+<script>
+(function(){
+  'use strict';
+  var W = 320, H = 170;
+  var cv = document.getElementById('screen');
+  var ctx = cv.getContext('2d');
+  ctx.imageSmoothingEnabled = false;
+
+  var bgCanvas = document.createElement('canvas');
+  bgCanvas.width = W; bgCanvas.height = H;
+  var bctx = bgCanvas.getContext('2d');
+  bctx.imageSmoothingEnabled = false;
+
+  var UI_TEXT = '#cfd9e3';
+  var UI_DIM  = '#7e93a6';
+
+  /* ---------- 5x7 pixel font ---------- */
+  var FONT = {
+    ' ' : ['00000','00000','00000','00000','00000','00000','00000'],
+    'A' : ['01110','10001','10001','11111','10001','10001','10001'],
+    'B' : ['11110','10001','10001','11110','10001','10001','11110'],
+    'C' : ['01110','10001','10000','10000','10000','10001','01110'],
+    'D' : ['11110','10001','10001','10001','10001','10001','11110'],
+    'E' : ['11111','10000','10000','11110','10000','10000','11111'],
+    'F' : ['11111','10000','10000','11110','10000','10000','10000'],
+    'G' : ['01110','10001','10000','10111','10001','10001','01110'],
+    'H' : ['10001','10001','10001','11111','10001','10001','10001'],
+    'I' : ['01110','00100','00100','00100','00100','00100','01110'],
+    'J' : ['00111','00010','00010','00010','00010','10010','01100'],
+    'K' : ['10001','10010','10100','11000','10100','10010','10001'],
+    'L' : ['10000','10000','10000','10000','10000','10000','11111'],
+    'M' : ['10001','11011','10101','10101','10001','10001','10001'],
+    'N' : ['10001','11001','10101','10011','10001','10001','10001'],
+    'O' : ['01110','10001','10001','10001','10001','10001','01110'],
+    'P' : ['11110','10001','10001','11110','10000','10000','10000'],
+    'Q' : ['01110','10001','10001','10001','10101','10010','01101'],
+    'R' : ['11110','10001','10001','11110','10100','10010','10001'],
+    'S' : ['01111','10000','10000','01110','00001','00001','11110'],
+    'T' : ['11111','00100','00100','00100','00100','00100','00100'],
+    'U' : ['10001','10001','10001','10001','10001','10001','01110'],
+    'V' : ['10001','10001','10001','10001','10001','01010','00100'],
+    'W' : ['10001','10001','10001','10101','10101','10101','01010'],
+    'X' : ['10001','10001','01010','00100','01010','10001','10001'],
+    'Y' : ['10001','10001','01010','00100','00100','00100','00100'],
+    'Z' : ['11111','00001','00010','00100','01000','10000','11111'],
+    '0' : ['01110','10001','10011','10101','11001','10001','01110'],
+    '1' : ['00100','01100','00100','00100','00100','00100','01110'],
+    '2' : ['01110','10001','00001','00010','00100','01000','11111'],
+    '3' : ['11111','00010','00100','00010','00001','10001','01110'],
+    '4' : ['00010','00110','01010','10010','11111','00010','00010'],
+    '5' : ['11111','10000','11110','00001','00001','10001','01110'],
+    '6' : ['00110','01000','10000','11110','10001','10001','01110'],
+    '7' : ['11111','00001','00010','00100','01000','01000','01000'],
+    '8' : ['01110','10001','10001','01110','10001','10001','01110'],
+    '9' : ['01110','10001','10001','01111','00001','00010','01100'],
+    '"' : ['01010','01010','01010','00000','00000','00000','00000'],
+    "'" : ['00100','00100','00000','00000','00000','00000','00000'],
+    '(' : ['00010','00100','01000','01000','01000','00100','00010'],
+    ')' : ['01000','00100','00010','00010','00010','00100','01000'],
+    '+' : ['00000','00100','00100','11111','00100','00100','00000'],
+    '-' : ['00000','00000','00000','11111','00000','00000','00000'],
+    '*' : ['00000','10101','01110','11111','01110','10101','00000'],
+    '=' : ['00000','11111','00000','11111','00000','00000','00000'],
+    ':' : ['00000','00100','00000','00000','00000','00100','00000'],
+    ';' : ['00000','00100','00000','00000','00100','00100','01000'],
+    ',' : ['00000','00000','00000','00000','00100','00100','01000'],
+    '.' : ['00000','00000','00000','00000','00000','00100','00000'],
+    '/' : ['00001','00010','00100','00100','01000','10000','00000'],
+    '?' : ['01110','10001','00001','00010','00100','00000','00100'],
+    '!' : ['00100','00100','00100','00100','00100','00000','00100'],
+    '[' : ['01110','01000','01000','01000','01000','01000','01110'],
+    ']' : ['01110','00010','00010','00010','00010','00010','01110'],
+    '<' : ['00010','00100','01000','10000','01000','00100','00010'],
+    '>' : ['01000','00100','00010','00001','00010','00100','01000'],
+    '_' : ['00000','00000','00000','00000','00000','00000','11111'],
+    '|' : ['00100','00100','00100','00100','00100','00100','00100'],
+    '%' : ['11001','11010','00010','00100','01000','01011','10011'],
+    '&' : ['01100','10010','10100','01000','10101','10010','01101'],
+    '#' : ['01010','01010','11111','01010','11111','01010','01010'],
+    '@' : ['01110','10001','10111','10101','10111','10000','01110'],
+    '~' : ['00000','00000','01000','10101','00010','00000','00000'],
+    '^' : ['00100','01010','00000','00000','00000','00000','00000']
+  };
+
+  function glyph(ch){
+    if(ch === ' ') return FONT[' '];
+    var u = ch.toUpperCase();
+    return FONT[u] || FONT['?'];
+  }
+  function drawText(str, x, y, color, scale){
+    scale = scale || 1;
+    ctx.fillStyle = color;
+    var cx = x;
+    for(var i=0;i<str.length;i++){
+      var g = glyph(str.charAt(i));
+      for(var r=0;r<7;r++){
+        var row = g[r];
+        for(var cc=0;cc<5;cc++){
+          if(row.charAt(cc) === '1') ctx.fillRect(cx + cc*scale, y + r*scale, scale, scale);
+        }
+      }
+      cx += 6*scale;
+    }
+  }
+  function textW(str, scale){ scale = scale || 1; return (str.length*6 - 1)*scale; }
+  function drawRight(str, rightX, y, color, scale){
+    scale = scale || 1;
+    var w = textW(str, scale);
+    drawText(str, rightX - w, y, color, scale);
+    return rightX - w;
+  }
+  function frameRect(x,y,w,h,color){
+    ctx.fillStyle = color;
+    ctx.fillRect(x,y,w,1);
+    ctx.fillRect(x,y+h-1,w,1);
+    ctx.fillRect(x,y,1,h);
+    ctx.fillRect(x+w-1,y,1,h);
+  }
+  function bar(x,y,w,h,color){ ctx.fillStyle = color; ctx.fillRect(x,y,w,h); }
+  function wrap(v,n){ return ((v % n) + n) % n; }
+
+  /* ---------- themes ---------- */
+  var THEMES = [
+    {id:'phosphor', name:'PHOSPHOR', accent:'#39ff14', lcdBg:'#0a1a0d', lcdFg:'#8bff9a', dim:'#3f7a4a', chipBg:'#0f2a16', swatch:'#39ff14'},
+    {id:'amber',    name:'AMBER',    accent:'#ffb000', lcdBg:'#1a1206', lcdFg:'#ffc44d', dim:'#8a5f17', chipBg:'#2a1c06', swatch:'#ffb000'},
+    {id:'ice',      name:'ICE',      accent:'#4dd7ff', lcdBg:'#06141b', lcdFg:'#9fe9ff', dim:'#2b6f85', chipBg:'#06202a', swatch:'#4dd7ff'},
+    {id:'violet',   name:'VIOLET',   accent:'#b388ff', lcdBg:'#120a1f', lcdFg:'#d5b8ff', dim:'#5f4691', chipBg:'#1d1233', swatch:'#b388ff'},
+    {id:'crimson',  name:'CRIMSON',  accent:'#ff4d6d', lcdBg:'#1c070b', lcdFg:'#ff9aae', dim:'#8a3445', chipBg:'#2c0c14', swatch:'#ff4d6d'},
+    {id:'mono',     name:'MONO',     accent:'#9aa88f', lcdBg:'#c7cbb8', lcdFg:'#1c2416', dim:'#6b7565', chipBg:'#22271f', swatch:'#c7cbb8'}
+  ];
+
+  /* ---------- plastic finishes ---------- */
+  var PLASTICS = [
+    {id:'graphite', name:'GRAPHITE', base:[52,56,63],    light:'#565d68', dark:'#22252a', ink:'#e8eef4', amp:7, swatch:'#34383f'},
+    {id:'beige',    name:'BEIGE',    base:[205,196,174], light:'#e4dcc9', dark:'#8c8270', ink:'#2b2720', amp:8, swatch:'#cdc4ae'},
+    {id:'smoke',    name:'SMOKE',    base:[26,29,33],    light:'#3a4048', dark:'#0b0d10', ink:'#dbe5ee', amp:4, swatch:'#1a1d21'}
+  ];
+
+  /* ---------- sample ROM list ---------- */
+  var ROMS = [
+    {name:'G850V.ROM', size:352, banks:22, hash:'9F3C7A21', valid:true},
+    {name:'G850.ROM',  size:64,  banks:8,  hash:'4D81B0E2', valid:true}
+  ];
+
+  var SPEEDS = [1.0, 1.5, 2.0, 3.0, 5.0];
+  var SPEED_LABELS = ['1.00X  AUTHENTIC','1.50X  FAST','2.00X  RECOMMENDED','3.00X  FAST+','5.00X  TURBO'];
+  var SPEED_TOAST  = ['1.00X','1.50X','2.00X','3.00X','5.00X'];
+  var SCALE_LABELS = ['FIT 2X','WIDE 2.22X','1X'];
+  var SCALE_GEOM   = ['FIT2X (16,37) 288X96','WIDE (0,31) 320X107','1X (88,61) 144X48'];
+  function fmtSpeed(i){ return SPEED_TOAST[i]; }
+  function clamp(v,a,b){ return v<a?a:(v>b?b:v); }
+
+  var LEGENDS = {
+    none: 'FN SCI | ALT MODE | CTRL SYS | SYM PUNCT',
+    sym:  'SYM: V, B. N/ A; Y= R- T+ U[ I] 8* 9( 0)',
+    fn:   'FN: 1-0 SCI | F/X/Z/C ARROWS | BKSP=INS | K=CLS',
+    alt:  'ALT: Q BASIC W TEXT E CLS R 2NDF T ANS Y CONST',
+    ctrl: 'CTRL: ENT MENU SPC SCL T THEME P PAUSE S SHOT'
+  };
+  var MENU_LEGEND_LIST = 'UP/DOWN MOVE  L/R CHANGE  OK ENTER  ESC BACK';
+  var MENU_LEGEND_KEYMAP = 'L/R SWITCH TAB  ESC BACK';
+  var MENU_LEGEND_QUIT = 'L/R CHOOSE  OK CONFIRM  ESC CANCEL';
+  var MENU_LEGEND_ABOUT = 'ESC BACK';
+
+  var LCD_LINES = [
+    'PC-G850 BASIC     READY',
+    '10 PRINT "HELLO ZERO"',
+    '20 FOR I=1 TO 3',
+    '30 BEEP 1:NEXT I',
+    'RUN',
+    'HELLO ZERO'
+  ];
+
+  var ROOT_ITEMS = ['ROM FILE','THEME','DISPLAY','KEYMAP','SPEED','AUDIO','SYSTEM','ABOUT'];
+  var ROOT_PAGES = ['rom','theme','display','keymap','speed','audio','system','about'];
+  var ROOT_DETAIL = {
+    'ROM FILE': ['SELECT ROM IMAGE', 'SCAN DIRS:', ' ~/.local/share/g850zero', ' /media/*/ (SD CARD)', ' SHARE/g850zero/ROM', 'CHECK 16KB ALIGNED', 'SIZE 0x4000..0x60000'],
+    'THEME': ['LCD THEME + PLASTIC', '6 SCREEN THEMES', '3 PLASTIC FINISHES', 'LIVE PREVIEW', 'ENTER TO OPEN'],
+    'DISPLAY': ['LCD SCALE', ' FIT 2X / WIDE / 1X', 'LCD STRIPES  ON/OFF', 'GRID 10PX (DEBUG)'],
+    'KEYMAP': ['LAYER CHEATSHEET', 'BASE SYM FN ALT CTRL', 'L/R SWITCH TAB', 'READ ONLY'],
+    'SPEED': ['Z80 SPEED', '1.00X 1.50X 2.00X', '3.00X 5.00X TURBO', 'PAUSE TOGGLE'],
+    'AUDIO': ['MUTE: OFF', 'VOLUME: 6/10', 'BEEP SOUND: ON', 'ALSA OUT (M4)'],
+    'SYSTEM': ['SOFT RESET', 'RELEASE KEY LOCKS', 'SAVE CONFIG', 'EXIT TO APPLAUNCH'],
+    'ABOUT': ['VERSION / ROM / HOST', 'FPS / BATTERY', 'LICENSE']
+  };
+
+  var KEYMAP_TABS = ['BASE','SYM','FN','ALT','CTRL'];
+  var KEYMAP_TEXT = [
+    ['A-Z 0-9 SPACE ENTER BKSP TAB ESC',
+     'SHIFT = G850 SHIFT',
+     'ESC TAP = BREAK   ESC HOLD 700MS = EXIT',
+     'FN+1..0 / O / P = F1..F12'],
+    ['SYM+V ,  SYM+B .  SYM+N /  SYM+A ;',
+     'SYM+Y =  SYM+R -  SYM+T +',
+     'SYM+U [  SYM+I ]  SYM+8 *',
+     'SYM+9 (  SYM+0 )  (VIA ROM SHIFT STATE)',
+     'TAP = ONE SHOT   DOUBLE-TAP = LOCK'],
+    ['FN+F/X/Z/C = UP/DOWN/LEFT/RIGHT',
+     'FN+1..0 = SIN COS TAN LN LOG SQR SQU HAT FE RCP',
+     'FN+O KANA  FN+P PI  FN+BKSP INSERT',
+     'FN+K CLS  FN+W/E THEME  FN+Q PAUSE',
+     'FN+A/S/D MUTE VOL- VOL+  FN+H HELP',
+     'FN+L/M SPEED-+  FN+J SHOT (TBD)'],
+    ['ALT+Q BASIC  W TEXT  E CLS  R 2NDF',
+     'ALT+T ANS  Y CONST  U MDF  I CAPS',
+     'ALT+M MPLUS  C RCM  D DEG  N NPR',
+     'ALT+S INSERT  A ASTER  Z OFF(2X)',
+     'ALT+O KANA  ALT+P PI (ALIAS)'],
+    ['CTRL+ENT MENU  SPACE SCALE  T THEME',
+     'CTRL+H HELP  P PAUSE  S SHOT  R RESET',
+     'CTRL+L ROM  D SPEED  O MUTE',
+     'CTRL+Z RELEASE LOCKS  X QUIT',
+     'ESC = BACK']
+  ];
+
+  /* ---------- 144x48 dot buffer ---------- */
+  var lcd = new Uint8Array(144*48);
+  function buildLcd(blinkOn){
+    lcd.fill(0);
+    for(var r=0;r<6;r++){
+      var line = LCD_LINES[r] || '';
+      for(var c=0;c<24 && c<line.length;c++){
+        var ch = line.charAt(c);
+        if(ch === ' ') continue;
+        var g = glyph(ch);
+        for(var gy=0;gy<7;gy++){
+          var row = g[gy];
+          for(var gx=0;gx<5;gx++){
+            if(row.charAt(gx) === '1') lcd[(r*8 + gy)*144 + c*6 + gx] = 1;
+          }
+        }
+      }
+    }
+    if(blinkOn){
+      for(var yy=0; yy<7; yy++){
+        for(var xx=0; xx<5; xx++){
+          lcd[(5*8 + yy)*144 + 10*6 + xx] = 1;
+        }
+      }
+    }
+  }
+
+  /* ---------- geometry per LCD scale mode ---------- */
+  var GEO = [
+    {lx:16, ly:37, lw:288, lh:96, kind:'fit2'},
+    {lx:0,  ly:31, lw:320, lh:107, kind:'wide'},
+    {lx:88, ly:61, lw:144, lh:48, kind:'one'}
+  ];
+  var dotMap = [];
+  function buildDotMap(mode){
+    if(dotMap[mode]) return dotMap[mode];
+    var g = GEO[mode];
+    var m = {xs:new Int16Array(144), ws:new Int16Array(144), ys:new Int16Array(48), hs:new Int16Array(48)};
+    if(g.kind === 'fit2'){
+      for(var dx=0;dx<144;dx++){ m.xs[dx] = g.lx + dx*2; m.ws[dx] = 2; }
+      for(var dy=0;dy<48;dy++){ m.ys[dy] = g.ly + dy*2; m.hs[dy] = 2; }
+    } else if(g.kind === 'one'){
+      for(var x2=0;x2<144;x2++){ m.xs[x2] = g.lx + x2; m.ws[x2] = 1; }
+      for(var y2=0;y2<48;y2++){ m.ys[y2] = g.ly + y2; m.hs[y2] = 1; }
+    } else {
+      for(var x3=0;x3<144;x3++){
+        var sx = Math.floor(x3*320/144), ex = Math.floor((x3+1)*320/144);
+        m.xs[x3] = sx; m.ws[x3] = ex - sx;
+      }
+      for(var y3=0;y3<48;y3++){
+        var sy = Math.floor(y3*107/48), ey = Math.floor((y3+1)*107/48);
+        m.ys[y3] = sy; m.hs[y3] = ey - sy;
+      }
+    }
+    dotMap[mode] = m;
+    return m;
+  }
+
+  /* ---------- state ---------- */
+  var state = {
+    theme:0, plastic:0, scale:0, layer:'none', zoom:2, grid:false, stripes:true,
+    speedIdx:2, paused:false, muted:false, volume:6, beep:true, romIdx:0,
+    toastMsg:'', toastUntil:0,
+    menu:{open:false, page:'root', sel:0, tab:0, quitSel:0}
+  };
+
+  function toast(msg){ state.toastMsg = msg; state.toastUntil = Date.now() + 1200; }
+
+  /* ---------- build plastic panel background ---------- */
+  function clamp8(v){ return v < 0 ? 0 : (v > 255 ? 255 : v); }
+  function buildBackground(){
+    var P = PLASTICS[state.plastic];
+    var G = GEO[state.scale];
+    var img = bctx.createImageData(W, H);
+    var d = img.data;
+    var s = 0x5EED1234;
+    for(var i=0; i<d.length; i+=4){
+      s = (Math.imul(s, 1664525) + 1013904223) >>> 0;
+      var n = (((s >>> 24) / 255) - 0.5) * 2 * P.amp;
+      d[i]   = clamp8(Math.round(P.base[0] + n));
+      d[i+1] = clamp8(Math.round(P.base[1] + n));
+      d[i+2] = clamp8(Math.round(P.base[2] + n));
+      d[i+3] = 255;
+    }
+    bctx.putImageData(img, 0, 0);
+
+    bctx.fillStyle = P.light;
+    bctx.fillRect(0, 0, W, 1);
+    bctx.fillRect(0, 0, 1, H);
+    bctx.fillStyle = P.dark;
+    bctx.fillRect(0, H-1, W, 1);
+    bctx.fillRect(W-1, 0, 1, H);
+
+    bctx.fillStyle = P.dark;  bctx.fillRect(0, 21, W, 1);
+    bctx.fillStyle = P.light; bctx.fillRect(0, 22, W, 1);
+    bctx.fillStyle = P.dark;  bctx.fillRect(0, 147, W, 1);
+    bctx.fillStyle = P.light; bctx.fillRect(0, 148, W, 1);
+
+    var lx = G.lx, ly = G.ly, lw = G.lw, lh = G.lh;
+    bctx.fillStyle = P.light;
+    bctx.fillRect(lx-4, ly-4, lw+8, 2);
+    bctx.fillRect(lx-4, ly-4, 2, lh+8);
+    bctx.fillStyle = P.dark;
+    bctx.fillRect(lx-4, ly+lh+2, lw+8, 2);
+    bctx.fillRect(lx+lw+2, ly-4, 2, lh+8);
+
+    bctx.fillStyle = '#0a0c0e';
+    bctx.fillRect(lx-2, ly-2, lw+4, 2);
+    bctx.fillRect(lx-2, ly-2, 2, lh+4);
+    bctx.fillStyle = P.light;
+    bctx.fillRect(lx-2, ly+lh, lw+4, 2);
+    bctx.fillRect(lx+lw, ly-2, 2, lh+4);
+
+    if(G.kind !== 'wide'){
+      var bx0 = lx-2, by0 = ly-2, bx1 = lx+lw+1, by1 = ly+lh+1;
+      var ax0 = bx0-6, ay0 = by0-6, ax1 = bx1+6, ay1 = by1+6;
+      bctx.fillStyle = P.light;
+      bctx.fillRect(ax0, ay0, 8, 1);   bctx.fillRect(ax0, ay0, 1, 8);
+      bctx.fillRect(ax1-7, ay0, 8, 1); bctx.fillRect(ax1, ay0, 1, 8);
+      bctx.fillRect(ax0, ay1, 8, 1);   bctx.fillRect(ax0, ay1-7, 1, 8);
+      bctx.fillRect(ax1-7, ay1, 8, 1); bctx.fillRect(ax1, ay1-7, 1, 8);
+    }
+  }
+
+  /* =======================  MENU LOGIC  ======================= */
+  function syncUI(){
+    document.getElementById('btn-stripes').classList.toggle('active', state.stripes);
+    document.getElementById('btn-grid').classList.toggle('active', state.grid);
+    var btnMenu = document.getElementById('btn-menu');
+    btnMenu.textContent = state.menu.open ? 'CLOSE MENU' : 'OPEN MENU';
+    btnMenu.classList.toggle('active', state.menu.open);
+  }
+  function openMenu(){
+    state.menu.open = true;
+    state.menu.page = 'root';
+    state.menu.sel = 0;
+    state.menu.tab = 0;
+    state.menu.quitSel = 0;
+    syncUI();
+  }
+  function closeMenu(){ state.menu.open = false; syncUI(); }
+  function menuEsc(){
+    var M = state.menu;
+    if(!M.open) return;
+    if(M.page === 'root'){ closeMenu(); return; }
+    if(M.page === 'quit'){ M.page = 'system'; M.sel = 3; return; }
+    M.page = 'root'; M.sel = 0;
+    syncUI();
+  }
+  function applyThemeSel(){
+    var M = state.menu;
+    if(M.sel < 6){
+      if(state.theme !== M.sel){ state.theme = M.sel; toast('THEME: '+THEMES[state.theme].name); }
+    } else {
+      var pi = M.sel - 6;
+      if(state.plastic !== pi){ state.plastic = pi; buildBackground(); toast('FINISH: '+PLASTICS[state.plastic].name); }
+    }
+  }
+  function cycleThemeInGroup(delta){
+    var M = state.menu;
+    if(M.sel < 6){
+      state.theme = wrap(state.theme + delta, 6);
+      M.sel = state.theme;
+      toast('THEME: '+THEMES[state.theme].name);
+    } else {
+      state.plastic = wrap(state.plastic + delta, 3);
+      M.sel = 6 + state.plastic;
+      buildBackground();
+      toast('FINISH: '+PLASTICS[state.plastic].name);
+    }
+  }
+  function displayToggle(delta){
+    var M = state.menu;
+    if(M.sel === 0){
+      state.scale = wrap(state.scale + delta, 3);
+      buildBackground();
+      toast('SCALE: '+SCALE_LABELS[state.scale]);
+    } else if(M.sel === 1){
+      state.stripes = !state.stripes;
+      toast('STRIPES: '+(state.stripes?'ON':'OFF'));
+      syncUI();
+    } else {
+      state.grid = !state.grid;
+      toast('GRID 10PX: '+(state.grid?'ON':'OFF'));
+      syncUI();
+    }
+  }
+  function audioAction(delta){
+    var M = state.menu;
+    if(M.sel === 0){
+      state.muted = !state.muted;
+      toast('MUTE: '+(state.muted?'ON':'OFF'));
+    } else if(M.sel === 1){
+      state.volume = clamp(state.volume + delta, 0, 10);
+      toast('VOLUME: '+state.volume+'/10');
+    } else {
+      state.beep = !state.beep;
+      toast('BEEP: '+(state.beep?'ON':'OFF'));
+    }
+  }
+  function speedSet(idx){
+    state.speedIdx = idx;
+    toast('SPEED: '+fmtSpeed(idx));
+  }
+  function systemAction(){
+    var M = state.menu;
+    if(M.sel === 0){ toast('SOFT RESET (DEMO)'); }
+    else if(M.sel === 1){ toast('KEY LOCKS RELEASED'); }
+    else if(M.sel === 2){ toast('CONFIG SAVED'); }
+    else { M.page = 'quit'; M.quitSel = 0; }
+  }
+  function enterRootItem(){
+    var M = state.menu;
+    var p = ROOT_PAGES[M.sel];
+    M.page = p;
+    if(p === 'rom') M.sel = state.romIdx;
+    else if(p === 'theme') M.sel = state.theme;
+    else if(p === 'keymap') M.tab = 0;
+    else if(p === 'speed') M.sel = state.speedIdx;
+    else M.sel = 0;
+  }
+  function menuMove(dir){
+    var M = state.menu;
+    if(!M.open) return;
+    var p = M.page, up = (dir === 'up'), down = (dir === 'down'), left = (dir === 'left'), right = (dir === 'right');
+    if(p === 'root'){
+      if(up) M.sel = wrap(M.sel-1, 8);
+      else if(down) M.sel = wrap(M.sel+1, 8);
+      return;
+    }
+    if(p === 'rom'){
+      if(up) M.sel = wrap(M.sel-1, ROMS.length);
+      else if(down) M.sel = wrap(M.sel+1, ROMS.length);
+      return;
+    }
+    if(p === 'theme'){
+      if(up){ M.sel = wrap(M.sel-1, 9); applyThemeSel(); }
+      else if(down){ M.sel = wrap(M.sel+1, 9); applyThemeSel(); }
+      else if(left) cycleThemeInGroup(-1);
+      else if(right) cycleThemeInGroup(1);
+      return;
+    }
+    if(p === 'display'){
+      if(up) M.sel = wrap(M.sel-1, 3);
+      else if(down) M.sel = wrap(M.sel+1, 3);
+      else if(left) displayToggle(-1);
+      else if(right) displayToggle(1);
+      return;
+    }
+    if(p === 'keymap'){
+      if(left) M.tab = wrap(M.tab-1, 5);
+      else if(right) M.tab = wrap(M.tab+1, 5);
+      return;
+    }
+    if(p === 'speed'){
+      if(up) M.sel = wrap(M.sel-1, 6);
+      else if(down) M.sel = wrap(M.sel+1, 6);
+      else if(left) speedSet(wrap(state.speedIdx-1, 5));
+      else if(right) speedSet(wrap(state.speedIdx+1, 5));
+      return;
+    }
+    if(p === 'audio'){
+      if(up) M.sel = wrap(M.sel-1, 3);
+      else if(down) M.sel = wrap(M.sel+1, 3);
+      else if(left) audioAction(-1);
+      else if(right) audioAction(1);
+      return;
+    }
+    if(p === 'system'){
+      if(up) M.sel = wrap(M.sel-1, 4);
+      else if(down) M.sel = wrap(M.sel+1, 4);
+      return;
+    }
+    if(p === 'quit'){
+      if(left || right || up || down) M.quitSel = 1 - M.quitSel;
+      return;
+    }
+  }
+  function menuEnter(){
+    var M = state.menu;
+    if(!M.open) return;
+    var p = M.page;
+    if(p === 'root'){ enterRootItem(); return; }
+    if(p === 'rom'){
+      state.romIdx = M.sel;
+      toast('ROM LOADED: '+ROMS[M.sel].name);
+      return;
+    }
+    if(p === 'theme'){
+      applyThemeSel();
+      return;
+    }
+    if(p === 'display'){ displayToggle(1); return; }
+    if(p === 'speed'){
+      if(M.sel < 5) speedSet(M.sel);
+      else { state.paused = !state.paused; toast(state.paused?'PAUSED':'RESUMED'); }
+      return;
+    }
+    if(p === 'audio'){ audioAction(1); return; }
+    if(p === 'system'){ systemAction(); return; }
+    if(p === 'quit'){
+      if(M.quitSel === 1){
+        closeMenu();
+        toast('EXIT TO APPLAUNCH (DEMO)');
+      } else {
+        M.page = 'system'; M.sel = 3;
+      }
+      return;
+    }
+  }
+
+  /* =======================  DRAW MENU  ======================= */
+  function drawMenu(T){
+    var M = state.menu;
+
+    // dim over body
+    ctx.fillStyle = 'rgba(5,8,11,0.82)';
+    ctx.fillRect(0, 23, 320, 124);
+
+    if(M.page === 'quit'){
+      ctx.fillStyle = '#0b1016';
+      ctx.fillRect(50, 50, 220, 70);
+      frameRect(50, 50, 220, 70, T.accent);
+      drawText('EXIT TO APPLAUNCH?', 64, 62, T.accent, 1);
+      var bx = [66, 178], bw = 76, by = 88, bh = 18;
+      for(var i=0;i<2;i++){
+        var on = (M.quitSel === i);
+        ctx.fillStyle = on ? T.accent : '#131c26';
+        ctx.fillRect(bx[i], by, bw, bh);
+        frameRect(bx[i], by, bw, bh, on ? T.accent : T.dim);
+        var lbl = i===0 ? 'NO' : 'YES';
+        drawText(lbl, bx[i] + Math.round((bw - textW(lbl,1))/2), by+6, on ? '#04070a' : UI_TEXT, 1);
+      }
+      return;
+    }
+
+    // main panel
+    ctx.fillStyle = '#080c10';
+    ctx.fillRect(6, 26, 308, 118);
+    frameRect(6, 26, 308, 118, T.dim);
+
+    if(M.page === 'root'){
+      for(var k=0;k<ROOT_ITEMS.length;k++){
+        var iy = 32 + k*13;
+        if(k === M.sel){
+          bar(10, iy-2, 110, 11, T.accent);
+          drawText(ROOT_ITEMS[k], 14, iy, '#04070a', 1);
+        } else {
+          drawText(ROOT_ITEMS[k], 14, iy, UI_TEXT, 1);
+        }
+      }
+      bar(124, 30, 1, 110, T.dim);
+      drawText(ROOT_ITEMS[M.sel], 130, 32, T.accent, 1);
+      var lines = ROOT_DETAIL[ROOT_ITEMS[M.sel]];
+      for(var li=0; li<lines.length; li++){
+        drawText(lines[li], 130, 48 + li*11, UI_TEXT, 1);
+      }
+      return;
+    }
+
+    if(M.page === 'rom'){
+      drawText('ROM FILE', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      for(var r=0;r<ROMS.length;r++){
+        var ry = 52 + r*15;
+        var selR = (r === M.sel);
+        if(selR) bar(10, ry-2, 300, 12, T.accent);
+        var c1 = selR ? '#04070a' : UI_TEXT;
+        drawText(ROMS[r].name, 14, ry, c1, 1);
+        drawText(ROMS[r].size+'KB', 158, ry, c1, 1);
+        drawText(ROMS[r].banks+'BNK', 206, ry, c1, 1);
+        drawText('OK', 282, ry, selR ? '#04070a' : T.accent, 1);
+      }
+      var rd = ROMS[M.sel];
+      var dy = 52 + ROMS.length*15 + 8;
+      drawText('SIZE: '+rd.size+'KB  BANKS: '+rd.banks, 14, dy, UI_TEXT, 1);
+      drawText('HASH: '+rd.hash, 14, dy+11, UI_TEXT, 1);
+      drawText('PATH: ~/.local/share/...', 14, dy+22, UI_DIM, 1);
+      drawText('ENTER: LOAD + COLD RESET', 14, dy+33, UI_DIM, 1);
+      return;
+    }
+
+    if(M.page === 'theme'){
+      drawText('THEME', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      drawText('SCREEN THEME', 12, 46, UI_DIM, 1);
+      for(var ti=0; ti<6; ti++){
+        var ty = 58 + ti*11;
+        var selT = (M.sel === ti);
+        if(selT) bar(10, ty-2, 148, 11, T.accent);
+        bar(13, ty+1, 6, 6, THEMES[ti].swatch);
+        drawText(THEMES[ti].name, 24, ty, selT ? '#04070a' : UI_TEXT, 1);
+      }
+      drawText('PLASTIC FINISH', 166, 46, UI_DIM, 1);
+      for(var pj=0; pj<3; pj++){
+        var py = 58 + pj*14;
+        var selP = (M.sel === 6 + pj);
+        if(selP) bar(162, py-3, 146, 12, T.accent);
+        bar(166, py+1, 6, 6, PLASTICS[pj].swatch);
+        drawText(PLASTICS[pj].name, 177, py, selP ? '#04070a' : UI_TEXT, 1);
+      }
+      return;
+    }
+
+    if(M.page === 'display'){
+      drawText('DISPLAY', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      var labels = ['LCD SCALE', 'LCD STRIPES', 'GRID 10PX'];
+      var vals = [SCALE_LABELS[state.scale], state.stripes?'ON':'OFF', state.grid?'ON':'OFF'];
+      for(var di=0; di<3; di++){
+        var dy2 = 52 + di*18;
+        var selD = (M.sel === di);
+        if(selD) bar(10, dy2-3, 300, 13, T.accent);
+        drawText(labels[di], 14, dy2, selD ? '#04070a' : UI_TEXT, 1);
+        drawRight(vals[di], 306, dy2, selD ? '#04070a' : T.accent, 1);
+      }
+      drawText('VIEWPORT: '+SCALE_GEOM[state.scale], 12, 114, UI_DIM, 1);
+      drawText('L/R OR OK: CHANGE   ESC: BACK', 12, 126, UI_DIM, 1);
+      return;
+    }
+
+    if(M.page === 'keymap'){
+      drawText('KEYMAP', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      var tx = 12;
+      for(var t=0; t<5; t++){
+        var tw = textW(KEYMAP_TABS[t], 1) + 8;
+        var act = (M.tab === t);
+        ctx.fillStyle = act ? T.accent : '#131c26';
+        ctx.fillRect(tx, 46, tw, 11);
+        frameRect(tx, 46, tw, 11, act ? T.accent : T.dim);
+        drawText(KEYMAP_TABS[t], tx+4, 48, act ? '#04070a' : UI_TEXT, 1);
+        tx += tw + 4;
+      }
+      var kl = KEYMAP_TEXT[M.tab];
+      for(var q=0; q<kl.length; q++){
+        drawText(kl[q], 12, 64 + q*11, UI_TEXT, 1);
+      }
+      return;
+    }
+
+    if(M.page === 'speed'){
+      drawText('SPEED', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      for(var s=0; s<6; s++){
+        var sy = 52 + s*12;
+        var selS = (M.sel === s);
+        if(selS) bar(10, sy-2, 300, 11, T.accent);
+        var lab = (s < 5) ? SPEED_LABELS[s] : ('PAUSE  ' + (state.paused ? 'ON' : 'OFF'));
+        drawText(lab, 14, sy, selS ? '#04070a' : UI_TEXT, 1);
+        if(s < 5 && s === state.speedIdx){
+          drawText('*', 300, sy, selS ? '#04070a' : T.accent, 1);
+        }
+      }
+      return;
+    }
+
+    if(M.page === 'audio'){
+      drawText('AUDIO', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      var al = ['MUTE', 'VOLUME', 'BEEP SOUND'];
+      var av = [state.muted?'ON':'OFF', state.volume+'/10', state.beep?'ON':'OFF'];
+      for(var a=0; a<3; a++){
+        var ay = 56 + a*18;
+        var selA = (M.sel === a);
+        if(selA) bar(10, ay-3, 300, 13, T.accent);
+        drawText(al[a], 14, ay, selA ? '#04070a' : UI_TEXT, 1);
+        drawRight(av[a], 306, ay, selA ? '#04070a' : T.accent, 1);
+      }
+      drawText('ALSA OUTPUT: RESERVED FOR M4', 12, 120, UI_DIM, 1);
+      return;
+    }
+
+    if(M.page === 'system'){
+      drawText('SYSTEM', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      var sl = ['SOFT RESET (HOT)', 'RELEASE KEY LOCKS', 'SAVE CONFIG', 'EXIT TO APPLAUNCH'];
+      for(var y2=0; y2<4; y2++){
+        var yy2 = 52 + y2*14;
+        var selY = (M.sel === y2);
+        if(selY) bar(10, yy2-2, 300, 12, T.accent);
+        drawText(sl[y2], 14, yy2, selY ? '#04070a' : UI_TEXT, 1);
+      }
+      return;
+    }
+
+    if(M.page === 'about'){
+      drawText('ABOUT', 12, 32, T.accent, 1);
+      bar(10, 42, 300, 1, T.dim);
+      var rd2 = ROMS[state.romIdx];
+      var AL = [
+        'PC-G850 EMULATOR - CARDPUTER ZERO',
+        'DESIGN PREVIEW V0.4 (NO FW YET)',
+        'ROM: '+rd2.name+'  '+rd2.size+'KB '+rd2.banks+' BANKS',
+        'ROM CHECK: '+rd2.hash,
+        'HOST: CM0 RP3A0 A53X4 512MB',
+        'SCREEN: 320X170 FBDEV RGB565',
+        'SPEED: '+fmtSpeed(state.speedIdx)+(state.paused?' PAUSED':'')+'  FPS: 60  BAT: 84%',
+        'LICENSE: GPL-2.0+ (CORE)'
+      ];
+      for(var z=0; z<AL.length; z++){
+        drawText(AL[z], 12, 46 + z*11, z===0 ? T.accent : UI_TEXT, 1);
+      }
+      return;
+    }
+  }
+
+  function menuLegend(){
+    var p = state.menu.page;
+    if(p === 'keymap') return MENU_LEGEND_KEYMAP;
+    if(p === 'quit') return MENU_LEGEND_QUIT;
+    if(p === 'about') return MENU_LEGEND_ABOUT;
+    return MENU_LEGEND_LIST;
+  }
+
+  /* =======================  MAIN DRAW  ======================= */
+  function draw(){
+    var T = THEMES[state.theme];
+    var P = PLASTICS[state.plastic];
+    var G = GEO[state.scale];
+    var now = Date.now();
+    var blinkOn = (Math.floor(now/500) % 2) === 0;
+
+    ctx.drawImage(bgCanvas, 0, 0);
+
+    // ---- top HUD ----
+    bar(37, 9, 5, 5, '#0b0c0e');
+    bar(38, 10, 3, 3, T.accent);
+    drawText('G850V', 6, 7, P.ink, 1);
+
+    ctx.fillStyle = T.chipBg;
+    ctx.fillRect(42, 3, 35, 16);
+    frameRect(42, 3, 35, 16, T.dim);
+    drawText('BASIC', 45, 7, T.lcdFg, 1);
+
+    var spTxt = state.paused ? 'PAUSE' : fmtSpeed(state.speedIdx);
+    var rx = drawRight('21:42', 313, 7, P.ink, 1);
+    rx = drawRight('84%', rx - 6, 7, P.ink, 1);
+    drawRight(spTxt, rx - 6, 7, P.ink, 1);
+
+    // center chip: MENU or held layer
+    var centerLabel = state.menu.open ? 'MENU' : (state.layer !== 'none' ? state.layer.toUpperCase() : '');
+    if(centerLabel){
+      var ctw = textW(centerLabel, 1) + 8;
+      var ccx = Math.round((W - ctw)/2);
+      bar(ccx, 3, ctw, 16, T.accent);
+      drawText(centerLabel, ccx + 4, 7, '#04070a', 1);
+    }
+
+    // ---- LCD ----
+    ctx.fillStyle = T.lcdBg;
+    ctx.fillRect(G.lx, G.ly, G.lw, G.lh);
+
+    buildLcd(blinkOn);
+    var m = buildDotMap(state.scale);
+    ctx.fillStyle = T.lcdFg;
+    for(var dy=0; dy<48; dy++){
+      var rowBase = dy*144;
+      var yy = m.ys[dy], hh = m.hs[dy];
+      for(var dx=0; dx<144; dx++){
+        if(lcd[rowBase + dx]) ctx.fillRect(m.xs[dx], yy, m.ws[dx], hh);
+      }
+    }
+
+    if(state.stripes){
+      ctx.globalAlpha = 0.12;
+      ctx.fillStyle = '#000';
+      for(var sy=G.ly; sy<G.ly+G.lh; sy+=2) ctx.fillRect(G.lx, sy, G.lw, 1);
+      ctx.globalAlpha = 0.06;
+      for(var sx2=0; sx2<144; sx2++) ctx.fillRect(m.xs[sx2], G.ly, 1, G.lh);
+      ctx.globalAlpha = 1;
+    }
+
+    // ---- menu overlay ----
+    if(state.menu.open) drawMenu(T);
+
+    // ---- bottom legend (on plastic) ----
+    var legend = state.menu.open ? menuLegend() : (LEGENDS[state.layer] || LEGENDS.none);
+    drawText(legend, 6, 155, P.ink, 1);
+
+    // ---- toast ----
+    if(state.toastMsg && now < state.toastUntil){
+      var msg = state.toastMsg;
+      var tw2 = textW(msg, 1) + 10;
+      var tx2 = Math.round((W - tw2)/2);
+      ctx.fillStyle = '#0b1016';
+      ctx.fillRect(tx2, 136, tw2, 11);
+      frameRect(tx2, 136, tw2, 11, T.accent);
+      drawText(msg, tx2 + 5, 138, T.accent, 1);
+    }
+
+    // ---- optional 10px grid ----
+    if(state.grid){
+      ctx.fillStyle = 'rgba(77,215,255,0.18)';
+      for(var gx=0; gx<320; gx+=10) ctx.fillRect(gx,0,1,170);
+      for(var gy=0; gy<170; gy+=10) ctx.fillRect(0,gy,320,1);
+    }
+  }
+
+  function loop(){ draw(); requestAnimationFrame(loop); }
+
+  /* =======================  CONTROLS  ======================= */
+  function setZoom(z){
+    state.zoom = z;
+    cv.style.width = (W*z) + 'px';
+    cv.style.height = (H*z) + 'px';
+    var bs = document.querySelectorAll('#grp-zoom button');
+    for(var i=0;i<bs.length;i++) bs[i].classList.toggle('active', parseInt(bs[i].getAttribute('data-zoom'),10) === z);
+  }
+  var zoomBtns = document.querySelectorAll('#grp-zoom button');
+  for(var zi=0; zi<zoomBtns.length; zi++){
+    (function(b){
+      b.addEventListener('click', function(){ setZoom(parseInt(b.getAttribute('data-zoom'),10)); });
+    })(zoomBtns[zi]);
+  }
+  setZoom(2);
+
+  var btnMenu = document.getElementById('btn-menu');
+  btnMenu.addEventListener('click', function(){
+    if(state.menu.open) menuEsc(); else openMenu();
+  });
+
+  var navBtns = document.querySelectorAll('[data-nav]');
+  for(var ni=0; ni<navBtns.length; ni++){
+    (function(b){
+      b.addEventListener('click', function(){
+        var k = b.getAttribute('data-nav');
+        if(k === 'ok') menuEnter();
+        else if(k === 'esc') menuEsc();
+        else menuMove(k);
+      });
+    })(navBtns[ni]);
+  }
+
+  // keyboard control on focused canvas
+  cv.addEventListener('keydown', function(e){
+    var k = e.key;
+    if(!state.menu.open){
+      if(k === 'Enter'){
+        openMenu();
+        e.preventDefault();
+      }
+      return;
+    }
+    if(k === 'ArrowUp'){ menuMove('up'); e.preventDefault(); }
+    else if(k === 'ArrowDown'){ menuMove('down'); e.preventDefault(); }
+    else if(k === 'ArrowLeft'){ menuMove('left'); e.preventDefault(); }
+    else if(k === 'ArrowRight'){ menuMove('right'); e.preventDefault(); }
+    else if(k === 'Enter'){ menuEnter(); e.preventDefault(); }
+    else if(k === 'Escape'){ menuEsc(); e.preventDefault(); }
+  });
+  cv.addEventListener('click', function(){ cv.focus(); });
+
+  var btnStripes = document.getElementById('btn-stripes');
+  btnStripes.addEventListener('click', function(){
+    state.stripes = !state.stripes;
+    toast('STRIPES: '+(state.stripes?'ON':'OFF'));
+    syncUI();
+  });
+  var btnGrid = document.getElementById('btn-grid');
+  btnGrid.addEventListener('click', function(){
+    state.grid = !state.grid;
+    toast('GRID 10PX: '+(state.grid?'ON':'OFF'));
+    syncUI();
+  });
+
+  // layer legend preview
+  var layerBtns = document.querySelectorAll('#grp-layer button');
+  for(var li2=0; li2<layerBtns.length; li2++){
+    (function(b){
+      b.addEventListener('click', function(){
+        state.layer = b.getAttribute('data-layer');
+        for(var j=0;j<layerBtns.length;j++) layerBtns[j].classList.remove('active');
+        b.classList.add('active');
+      });
+    })(layerBtns[li2]);
+  }
+
+  // pixel readout
+  var readout = document.getElementById('readout');
+  cv.addEventListener('mousemove', function(e){
+    var rect = cv.getBoundingClientRect();
+    var x = Math.floor((e.clientX - rect.left) / rect.width * W);
+    var y = Math.floor((e.clientY - rect.top) / rect.height * H);
+    if(x < 0 || y < 0 || x >= W || y >= H) return;
+    var d = ctx.getImageData(x, y, 1, 1).data;
+    var hex = '#' + [d[0],d[1],d[2]].map(function(v){ return ('0' + v.toString(16)).slice(-2); }).join('').toUpperCase();
+    readout.innerHTML = '像素坐标 <b>(' + x + ', ' + y + ')</b> · 合成色值 <b>' + hex + '</b> · 逻辑画布 320×170 · 当前显示放大 ' + state.zoom + '×';
+  });
+  cv.addEventListener('mouseleave', function(){
+    readout.innerHTML = '把鼠标移到画布上可读取像素：<b>—</b>';
+  });
+
+  buildBackground();
+  syncUI();
+  loop();
+})();
+</script>
+</body>
+</html>

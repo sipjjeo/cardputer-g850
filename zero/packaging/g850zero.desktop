@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=PC-G850
+Exec=bin/run-g850zero
+Terminal=false
+Icon=share/images/g850zero.png
+Type=Application

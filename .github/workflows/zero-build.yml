@@ -1,0 +1,30 @@
+name: Build Zero (Linux aarch64 port)
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build-zero:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain
+        run: sudo apt-get update && sudo apt-get install -y gcc g++
+      - name: Build native (headless check)
+        working-directory: zero
+        run: make CROSS= BUILD=build/native OUT=build/native/g850zero
+      - name: Verify ELF
+        working-directory: zero
+        run: file build/native/g850zero | grep -q "ELF"
+      - name: Headless smoke run
+        working-directory: zero
+        run: |
+          ./build/native/g850zero --fb none --no-rom --menu about --run-ms 200 --out /tmp/about.png
+          test -s /tmp/about.png
+      - name: Upload binary artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: g850zero-native
+          path: zero/build/native/g850zero
