@@ -5,6 +5,7 @@
 ![LCD](https://img.shields.io/badge/LCD-144%C3%9748%201%3A1-blueviolet)
 ![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)
 ![ROM](https://img.shields.io/badge/ROM-NOT%20INCLUDED-red)
+[![Release](https://img.shields.io/github/v/release/sipjjeo/cardputer-adv-g850)](https://github.com/sipjjeo/cardputer-adv-g850/releases/latest)
 
 > 🕰️ **1999 年的夏普口袋电脑，2026 年的机械键盘小电脑，硬生生通过 ESP32-S3 对上眼了。**
 
@@ -96,6 +97,8 @@
 pio run                                   # 编译 (~90s)
 pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 ```
+
+> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-adv-g850/releases) 下载 `cardputer-adv-g850-v0.16.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin` 即可。
 
 配置都在 [`platformio.ini`](platformio.ini)：
 

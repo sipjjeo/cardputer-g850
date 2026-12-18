@@ -1,0 +1,31 @@
+name: Release firmware
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - name: Install PlatformIO
+        run: pip install --upgrade platformio
+      - name: Build Cardputer ADV G850
+        run: pio run -e cardputer-adv-g850
+      - name: Prepare firmware asset (firmware only, no ROM)
+        run: cp .pio/build/cardputer-adv-g850/firmware.bin "cardputer-adv-g850-${GITHUB_REF_NAME}.bin"
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${GITHUB_REF_NAME}" "cardputer-adv-g850-${GITHUB_REF_NAME}.bin" \
+            --title "Cardputer ADV G850 ${GITHUB_REF_NAME}" \
+            --notes-file docs/RELEASE_NOTES.md
