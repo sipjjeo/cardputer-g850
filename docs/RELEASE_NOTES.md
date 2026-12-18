@@ -35,4 +35,4 @@
 - Released under **GPL-2.0-or-later**; see `LICENSE` and `THIRD_PARTY_NOTICES.md` in the repository.
 - Emulator core: [litchi-gh/pc-g850_emulator_pockecom](https://github.com/litchi-gh/pc-g850_emulator_pockecom); Z80: [superzazu/z80](https://github.com/superzazu/z80) (MIT).
 - **ROMs are NOT included in this release or repository**; SHARP retains all ROM copyrights 📼
-- M5Burner upload package (cover art, merged bin, description): see [`docs/m5burner/UPLOAD_KIT.md`](https://github.com/sipjjeo/cardputer-adv-g850/blob/main/docs/m5burner/UPLOAD_KIT.md).
+- M5Burner upload package (cover art, merged bin, description): see [`docs/m5burner/UPLOAD_KIT.md`](https://github.com/sipjjeo/cardputer-g850/blob/main/docs/m5burner/UPLOAD_KIT.md).

@@ -10,7 +10,7 @@
 | **Name** | `PC-G850 Emulator for Cardputer ADV` |
 | **Version** | `0.16` |
 | **Device Type** | `Cardputer`（M5Burner 分类里选 Cardputer；若下拉列表有单独的 `Cardputer ADV` 则优先选它） |
-| **Github** | `https://github.com/sipjjeo/cardputer-adv-g850` |
+| **Github** | `https://github.com/sipjjeo/cardputer-g850` |
 | **FirmWare** | 本目录下 `cardputer-adv-g850-v0.16-merged.bin`（759,856 字节，含 bootloader@0x0 + 分区表@0x8000 + 固件@0x10000，从 0x0 整包烧录）<br>⚠️ 若上传器拒收单文件，就先用 M5Burner 给机器刷好固件，再用 `USER CUSTOM → Export Firmware` 导出官方格式包作为 FirmWare 上传 |
 | **Cover** | 本目录下 `cover.png`（1200×800，3:2，2.1 MB）或 `cover.jpg`（268 KB，更保险）；方图备用 `cover_square.png` / `cover_square.jpg` |
 
@@ -32,8 +32,8 @@ SHARP PC-G850 ROM is copyrighted. Dump your own ROM, name it G850.ROM and put it
 then long-press ESC → 1 FILES → Enter to flash it into the g850rom partition. First boot asks
 "MEMORY CLEAR O.K.? (Y/N)": press Y then SPACE to enter RUN mode.
 
-🔗 Source & docs: https://github.com/sipjjeo/cardputer-adv-g850
-📦 Releases: https://github.com/sipjjeo/cardputer-adv-g850/releases
+🔗 Source & docs: https://github.com/sipjjeo/cardputer-g850
+📦 Releases: https://github.com/sipjjeo/cardputer-g850/releases
 ⚖️ GPL-2.0-or-later. Only for Cardputer ADV (8MB Flash). ROM is NOT included in this firmware.
 ```
 

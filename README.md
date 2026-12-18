@@ -6,7 +6,7 @@
 ![LCD](https://img.shields.io/badge/LCD-144%C3%9748%201%3A1-blueviolet)
 ![License](https://img.shields.io/badge/license-GPL--2.0--or--later-blue)
 ![ROM](https://img.shields.io/badge/ROM-NOT%20INCLUDED-red)
-[![Release](https://img.shields.io/github/v/release/sipjjeo/cardputer-adv-g850)](https://github.com/sipjjeo/cardputer-adv-g850/releases/latest)
+[![Release](https://img.shields.io/github/v/release/sipjjeo/cardputer-g850)](https://github.com/sipjjeo/cardputer-g850/releases/latest)
 
 > 🕰️ **1990 年代的夏普口袋电脑，被两套现役 M5Stack 硬件重新跑了起来：一套 ESP32-S3 单片机固件，一套 Linux aarch64 掌机应用。**
 
@@ -116,7 +116,7 @@ pio run                                   # 编译 (~90s)
 pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 ```
 
-> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-adv-g850/releases) 下载 `cardputer-adv-g850-v0.16.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin` 即可。
+> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-g850/releases) 下载 `cardputer-adv-g850-v0.16.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin` 即可。
 
 配置都在 [`platformio.ini`](platformio.ini)：
 

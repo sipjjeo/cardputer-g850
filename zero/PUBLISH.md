@@ -17,7 +17,7 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 ## Source and Ownership
 
-- Public source repository: https://github.com/sipjjeo/cardputer-adv-g850 (Zero port in `zero/`)
+- Public source repository: https://github.com/sipjjeo/cardputer-g850 (Zero port in `zero/`)
 - Expected GitHub uploader/owner: sipjjeo
 - Hide uploader email: `true`
 
