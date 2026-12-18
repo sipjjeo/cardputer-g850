@@ -1,0 +1,42 @@
+# 构建产物 & PlatformIO
+.pio/
+.vscode/
+*.log
+*.exe
+*.o
+*.bin
+*.elf
+*.bak
+*.bak_*
+
+# 调试草稿 / 抓图十六进制日志
+s[0-9]*.txt
+shot_*.txt
+host_*.txt
+host_*.png
+host_*_[0-9]*.png
+tmp_*.txt
+cap*.out
+cap*.err
+cap*.txt
+sh.out
+sh.err
+serial_session.txt
+status_now.txt
+
+# ROM 镜像（SHARP 版权物，严禁入库）
+*.ROM
+*.rom
+*.HEIC
+*.heic
+# 根目录截图草稿 / 一次性脚本
+shot_*.png
+cap_*.txt
+send_*.txt
+boot_*.txt
+tools/main_fw012_backup.txt
+tools/patch_core*.js
+tools/gen_font.js
+tools/host_sim_orig*
+
+/host*.png

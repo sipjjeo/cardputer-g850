@@ -1,0 +1,21 @@
+# 第三方代码与许可证 / Third-Party Notices
+
+本项目的核心模拟器代码来自 **litchi-gh/pc-g850_emulator_pockecom**（GPL-2.0-or-later），
+并移植到 M5Stack Cardputer ADV（ESP32-S3）平台。各部分的版权与许可证如下：
+
+| 组件 | 位置 | 许可证 | 来源 |
+|---|---|---|---|
+| 上游模拟器 / SIO / 整体框架 | `src/core/g850.cpp`, `src/core/g850.h`, `src/core/sio.h` | 整体 GPL-2.0-or-later；g850.cpp/h 内保留 BSD-2-Clause 原文 | [litchi-gh/pc-g850_emulator_pockecom](https://github.com/litchi-gh/pc-g850_emulator_pockecom) |
+| Z80 CPU 内核 | `src/core/z80.c`, `src/core/z80.h`（另见 `z80-LICENSE.txt`, `z80-SOURCE.txt`） | MIT（Copyright (c) 2019 Nicolas Allemand） | [superzazu/z80](https://github.com/superzazu/z80)（已做移植改动，见 z80-SOURCE.txt） |
+| PC-G850 机型部分（端口、液晶、按键、中断、定时器、蜂鸣器） | `src/core/g850.cpp`, `src/core/g850.h` | BSD-2-Clause（原文在 g850.cpp 文件头） | g800（Copyright 2011~2017 maruhiro）Java 版移植 |
+| Cardputer ADV 适配层：屏幕 HUD、主题、菜单、键盘、蜂鸣器、串口命令 | `src/main.cpp`, `src/font5x7.h`, `tools/` | GPL-2.0-or-later（同本项目） | 本项目新增 |
+
+## 本项目
+
+- 本仓库整体以 **GPL-2.0-or-later** 发布，见根目录 [`LICENSE`](LICENSE)。
+- 核心文件 `src/core/g850.cpp` 文件头保留了 g800 的 BSD-2-Clause 许可声明，`src/core/z80-LICENSE.txt` 为 MIT 原文。
+
+## ROM 镜像
+
+**本仓库不包含任何 SHARP 的 ROM 镜像。** PC-G850 系列的 ROM 是 SHARP 的著作权物，
+请从你合法拥有的真机自行 dump（PC-G850V/VS 合并 ROM 为 352KB / 22 个 16KB bank）。
