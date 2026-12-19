@@ -141,14 +141,29 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   the old 192.168.50.51 address did not answer). APPLaunch entry `PockEmul G850V` registered
   with icon; ROM copied to `~/.local/share/pockemul-zero/PC-G850V.ROM`.
 - `--selftest` on device: ALL PASSED (0 failures) with the real ROM.
-- Live run against `/dev/fb0` (320x170 RGB565) with a uinput keyboard emitting the TCA8418
-  driver keycodes: boot shows `MEMORY CLEAR O.K.? (Y/N)` -> Y+Enter -> `RUN MODE >` ->
-  `PRINT 1+2` (the `+` via SYM layer placeholder 72) prints `3.` -> `Ctrl+Enter` opens the
-  ROOT menu -> Esc tap closes it -> hold Esc (~1 s) shows the exit bar and exits cleanly back
-  to APPLaunch (`[pockemul-zero] exit`), APPLaunch restored active.
-- Captured live frames: `docs/screenshots/device/dev_1_boot.png`, `dev_2_basic_ready.png`,
-  `dev_3_print_1plus2.png`, `dev_4_menu_root.png`, `dev_5_menu_closed.png`,
-  `dev_6_exit_progress.png` (all 320x170).
+- v0.1.0 live run against `/dev/fb0` (320x170 RGB565) with a uinput keyboard emitting the
+  TCA8418 driver keycodes: boot shows `MEMORY CLEAR O.K.? (Y/N)` -> Y+Enter -> `RUN MODE >`
+  -> `PRINT 1+2` (the `+` via SYM layer placeholder 72) prints `3.` -> `Ctrl+Enter` opens
+  the ROOT menu -> Esc tap closes it -> hold Esc (~1 s) shows the exit bar and exits cleanly
+  back to APPLaunch (`[pockemul-zero] exit`), APPLaunch restored active.
+- v0.2.0 live run (installed 0.2.0 deb, started through the APPLaunch wrapper) with the
+  same uinput path, driving the machine keys `Y`, `Enter`, `L`, `P` (keycodes 21, 28, 38,
+  25): typing `LPLLP` on the G850V screen confirms the home-row key map
+  (`KEY_A..KEY_L` = `A S D F G H J K L`). Then `LPRINT 1+2` + Enter -> the DEVICES page
+  reports `CE-126P READY` with `PAPER VIEW 25 BYTES`, and PAPER VIEW shows the printed
+  `3.`. `TAPE RECORD` creates and lists `rec_*.wav` (110 KB, 16 kHz mono 8-bit), `TAPE
+  FILES` loads it, `TAPE PLAY/STOP` reports `PLAYING`, and a 1 s Esc hold exits cleanly.
+  The full record -> eject -> load -> play -> BLOAD round trip is covered by `--selftest`
+  on the same real ROM.
+- Note for scripted key tests: the uinput device must declare every keycode it emits
+  (`UI_SET_KEYBIT`), otherwise the kernel silently drops the event; and the app needs
+  ~5 s after exec before it polls the keyboard, so injectors should wait for the main
+  loop before tapping keys.
+- Captured live frames (320x170): `docs/screenshots/device/dev_1_boot.png` ...
+  `dev_6_exit_progress.png` (v0.1.0), and `v2_0_keyboard_LP.png`,
+  `v2_1_basic_lprint.png`, `v2_2_devices_menu.png`, `v2_3_paper_print3.png`,
+  `v2_4_tape_recording.png`, `v2_5_tape_files.png`, `v2_6_tape_playing.png`,
+  `v2_7_exit_bar.png` (v0.2.0).
 
 ## License
 
