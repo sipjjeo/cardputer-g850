@@ -1,7 +1,8 @@
 # Other PockEmul machines — porting roadmap
 
-Status of this document: **planning note** (v0.5.0 ships PC-G850V + PC-1500 + CANON X-07 +
-SHARP PC-1600; the other three screenshot models are listed in the MACHINE menu as `SOON`).
+Status of this document: **planning note** (v0.6.0 ships PC-G850V + PC-1500 + CANON X-07 +
+SHARP PC-1600 + SHARP PC-E500; the other two screenshot models, PC-1211 and PB-1000, are
+listed in the MACHINE menu as `SOON`).
 It lists what "other models" means inside PockEmul, what each family needs, and the
 order this project intends to port them onto Cardputer Zero.
 
@@ -21,7 +22,7 @@ keyboard matrix re-implemented Qt-free (the way `src/core/g850.cpp` and
 | SHARP PC-12xx / 13xx / 14xx / 2500 | SC61860 (4-bit) | `cpu/sc61860.cpp` + ~10 machine files | no | each model ROM |
 | SHARP PC-1211 / 1245 / 1280 | SC61860 / tiny | many small files | no | each model ROM |
 | **SHARP PC-1500 / PC-1500A (Tandy PC-2)** (ported in v0.3.0, `src/core/pc1500.cpp` + `lh5801.cpp`) | LH5801 | `cpu/lh5801.cpp` + `sharp/pc1500.cpp` 857 lines | no | PC-1500 ROM |
-| SHARP PC-E500 / E500S / E550 | SC62015 | `cpu/sc62015.cpp` + `sharp/e500.cpp` | no | PC-E500 ROM |
+| SHARP PC-E500 / E500S — **ported in v0.6.0**, `src/core/pce500.cpp` + `sc62015.h` + `sc62015_impl.inc` (SC62015 1.024 MHz, dual HD61102 LCD 240×32, 240×32 DOT LCD) | SC62015 | `cpu/sc62015.cpp` + `sharp/e500.cpp` | no | PC-E500 ROM (262144 B, PockEmul `s3.rom`) |
 | Casio PB-1000 / PB-2000C / FX-890P / FX-8000G / Z-1 | HD61700 / 80C188 | `cpu/hd61700.cpp`, `i80L188EB.cpp` | no | each model ROM |
 | HP-41 / HP-15C / 11C / 12C / 16C | HP Nut | `cpu/hpnut.cpp` | no | ROM |
 | TI-57/58C/59/74/95 | TMC0501 etc. | `cpu/tmc0501.cpp`, `ti57cpu.cpp` | no | ROM |
@@ -62,8 +63,16 @@ machine once the bus abstraction is lifted out of `g850.h`.
 
 ## What a port needs (checklist)
 
+Done for v0.6.0 (PC-E500): ROM dump of the machine (user supplied, not redistributable),
+Qt-free CPU core (SC62015), LCD controller + geometry → fbdev blit, keyboard matrix →
+TCA8418 keycode layer map, `--selftest` section (boot prompt, one typed statement, one
+peripheral action), live device run (boot prompt + typed command screenshots), package
+version bump and Release notes.
+
+Still open for the remaining two models (PC-1211, PB-1000):
+
 - [ ] ROM dump of the machine (user supplied, not redistributable)
-- [ ] Qt-free CPU core (or reuse of `z80.c` when the machine is Z80-based)
+- [ ] Qt-free CPU core (TinyBasic / HD61700)
 - [ ] LCD controller + geometry → fbdev blit
 - [ ] Keyboard matrix → TCA8418 keycode layer map
 - [ ] `--selftest` section: boot prompt, one typed statement, one peripheral action

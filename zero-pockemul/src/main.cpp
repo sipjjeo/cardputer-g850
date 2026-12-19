@@ -434,8 +434,8 @@ static const MachineDef MACHINES[] = {
      "DUAL CPU POCKET COMPUTER", "156x32 DOT LCD", "1600", true, pz::createPc1600Vm},
     {"pc1500", "SHARP", "PC-1500", "PC1500", "LH5801", "156x7", "SYS1500.ROM", "16384 B - 16 KB",
      "LH5801 1.3 MHZ / BASIC", "1 LINE 26 CHAR LCD", "1500", true, pz::createPc1500Vm},
-    {"pce500", "SHARP", "PC-E500", "PE500", "SC62015", "240x64", "PC-E500.ROM", "262144 B - 8 BANKS",
-     "E500 / E500S / E550 SERIES", "240x64 DOT LCD", "e500", false, nullptr},
+    {"pce500", "SHARP", "PC-E500", "PE500", "SC62015", "240x32", "PC-E500.ROM", "262144 B - 8 BANKS",
+     "E500 / E500S / E550 SERIES", "240x32 DOT LCD", "e500", true, pz::createE500Vm},
     {"pc1211", "SHARP", "PC-1211", "PC1211", "TINY BASIC", "156x7", "PC-1211.ROM", "BASIC SIMULATOR",
      "TINY BASIC SIMULATOR", "24 CHAR 1 LINE LCD", "1211", false, nullptr},
     {"pb1000", "CASIO", "PB-1000", "PB1000", "HD61700", "156x32", "PB-1000.ROM", "ROM0 6K + ROM1 32K",
@@ -454,6 +454,7 @@ static bool romFits(const MachineDef &d, long size) {
     if (!strcmp(d.id, "pc1500")) return size == 0x4000;
     if (!strcmp(d.id, "x07")) return size == 0x5000 || size == 0x5001; // 20 KB ROM (+1 trailing byte in PockEmul dump)
     if (!strcmp(d.id, "pc1600")) return size == 0x4000 || size == 0x18000 || size == 0x18001; // romI-0 slot or merged 6x16 KB set
+    if (!strcmp(d.id, "pce500")) return size == 0x40000; // s3.rom / s3-8.3-E500S.rom (256 KB system ROM)
     return false;
 }
 static int machineIndex(const char *id) {

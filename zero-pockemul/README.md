@@ -23,7 +23,7 @@ The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED
 Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
 
-## Multi-machine support (v0.5.0)
+## Multi-machine support (v0.6.0)
 
 The app now boots any implemented machine behind one interface (`src/core/vm.h`,
 `pz::Vm`). `MACHINE` is the first item of the ROOT menu (also `Ctrl+L`), following the
@@ -31,13 +31,13 @@ machine-select UI design: a list of all models with brand/CPU/status, a detail p
 per model, a switch confirm dialog, and a ROM guide page when the chosen machine has
 no usable ROM image.
 
-| Machine | Status in v0.5.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
+| Machine | Status in v0.6.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
 |---|---|---|---|
 | SHARP PC-G850V | **Active** — original port, unchanged behaviour | `src/core/g850.cpp` | `PC-G850V.ROM` (360448 B, 22 banks) |
 | SHARP PC-1500 | **Ported** — boots to `NEW0? :CHECK`, `CL NEW0 <RET>`, `PRINT 1+2` → `3` | `src/core/lh5801.cpp` + `src/core/pc1500.cpp` | `SYS1500.ROM` (16384 B) |
 | CANON X-07 | **Ported (v0.4.0)** — boots to `Copyright (c) 1983 by Microsoft & Canon / Bytes free />`, `PRINT 1+2` → `3` | `src/core/x07.cpp` + `src/core/x07char.h` + `src/core/z80.c` | `X-07.ROM` or `rom_xo7.bin` (20480 / 20481 B — the trailing byte of the PockEmul dump is ignored) |
 | SHARP PC-1600 | **Ported (v0.5.0)** — boots to `CHECK A`, `CL` clears to the `>` prompt, `PRINT 1+2` → `3` | `src/core/pc1600.cpp` + `src/core/lh5801.cpp` + `src/core/z80.c` | `PC-1600.ROM` (16384 B, copy of `romI-0.bin`) **plus** `romII-0.bin`, `rom3b.bin`, `romIII-3.bin`, `romIV-6.bin`, `rom1500.bin` in the same folder |
-| SHARP PC-E500 / E500S | Planned — listed, shown as `SOON` | — | — |
+| SHARP PC-E500 / E500S | **Ported (v0.6.0)** — boots `S2(CARD):NEW CARD` → PF2 → `S1(MAIN):NEW CARD` → PF1 → `MAIN MENU` → BASIC `>`; `PRINT 3*14` → `42`, `PRINT 3+4` → `7` | `src/core/pce500.cpp` + `sc62015.h` + `sc62015_impl.inc` | `PC-E500.ROM` (262144 B = PockEmul `s3.rom` or `s3-8.3-E500S.rom`) |
 | SHARP PC-1211 | Planned — listed, shown as `SOON` | — | — |
 | CASIO PB-1000 | Planned — listed, shown as `SOON` | — | — |
 
@@ -76,9 +76,20 @@ PC-1500 port details (Qt-free from PockEmul):
   (0x8000–0xBFFF) mapping with bank3=2/3 and rambank=0 must read `base = 0x8000 +
   bank3*0x10000` (0x28000 / 0x38000 RAM slots), not `bank3*0x10000` — the wrong base
   made the ROM's own startup writes overwrite ROM chip 3 (0x30000) with 0xFF.
-- The other three screenshot models are visible in the `MACHINE` list as `SOON` with
-  their CPU/LCD/ROM details; their CPU cores (SC62015, TinyBasic, HD61700) are not yet
-  ported into this Qt-free build.
+- PC-E500 port (Qt-free from PockEmul `machine/sharp/e500.cpp` + `cpu/sc62015.cpp` +
+  `lcd/Lcdc_e500.cpp` + `lcd/hd61102.cpp`): SC62015 CPU (1.024 MHz) in `src/core/sc62015.h`
+  + `sc62015_impl.inc`, 1 MB flat memory (256 KB ROM at 0xC0000, 32 KB internal RAM
+  mirrored across 0x80000–0xBFFFF), dual HD61102 LCD controllers (240×32 dots: lcd2 drives
+  columns 0–63 and 239–i, lcd1 drives 64–119 and 175–i), peripheral register mirror at
+  0x2000–0x3FFF, the `KOH/KOL` key-matrix scan from `Ce500::getKey`, and an ON-key power
+  gate (BREAK powers the CPU on). Keys: Alt+Q BASIC, Alt+W PF1 (INITIALIZE), Alt+U PF2
+  (DO NOT INITIALIZE), Alt+I PF3, Alt+P PF4, Alt+N PF5, Alt+E CLS / Fn+HOME CLS, Esc BREAK;
+  letters/digits/scientific keys follow the G850V mapping. Cold boot with the real ROM:
+  Esc (BREAK) → `S2(CARD):NEW CARD` → Alt+U → `S1(MAIN):NEW CARD` → Alt+W → `MAIN MENU`
+  → Alt+Q → `>`; `PRINT 3*14` → `42`.
+- The remaining two screenshot models (PC-1211, PB-1000) stay visible in the `MACHINE`
+  list as `SOON`; their CPU cores (TinyBasic, HD61700) are not yet ported into this
+  Qt-free build.
 
 ## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
 
@@ -103,7 +114,7 @@ Firmware details:
 
 ## Deferred from PockEmul
 
-- PockEmul's remaining calculator models: PC-E500, PC-1211, PB-1000
+- PockEmul's remaining calculator models: PC-1211, PB-1000
   (listed as `SOON` in the MACHINE menu; see `docs/ROADMAP-OTHER-MODELS.md`).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
@@ -135,7 +146,7 @@ make BUILD=build/arm64 OUT=build/arm64/pockemul-zero \
      CC="$ZIG cc -target aarch64-linux-gnu -O2" \
      CXX="$ZIG c++ -target aarch64-linux-gnu -O2"
 sh packaging/build_deb.sh build/arm64/pockemul-zero
-# -> build/pockemul-zero_0.2.0_arm64.deb
+# -> build/pockemul-zero_0.6.0_arm64.deb
 ```
 
 Headless checks (real ROM is required, not shipped):
@@ -186,6 +197,7 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.6.0: PC-E500 headless (native, `PC-E500.ROM` = `s3.rom` 262144 B): BREAK → `S2(CARD):NEW CARD` → PF2 → `S1(MAIN):NEW CARD` → PF1 → `MAIN MENU` → BASIC `>`; key injection `PRINT 3*14<RET>` shows `42`; G850V `--selftest` still ALL PASSED (0 failures).
 - v0.5.0: PC-1600 headless boot (native, `PC-1600.ROM` + 5 companion chips): shows
   `CHECK A`, `CL` clears to the `>` prompt, key injection `PRINT 1+2<RET>` shows `3`
   (PC-1600 BASIC right-aligns numeric results at the screen edge); G850V `--selftest` still ALL PASSED.
@@ -237,7 +249,17 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   MACHINE dialog, LEFT + Enter switches to PC-1600 (config now `machine=pc1600`),
   the LCD shows `CHECK A`; `Fn+HOME` (CL) clears to the `>` prompt; `PRINT 1+2` +
   Enter shows `3` right-aligned. APPLaunch service restored active after the run.
-- Captured live frames (320x170): `docs/screenshots/device/v5_0_pc1600_machine_list.png`,
+- v0.6.0 live run (installed `pockemul-zero_0.6.0_arm64.deb`, `PC-E500.ROM` 262144 B in
+  `~/.local/share/pockemul-zero/`): `Ctrl+L` MACHINE list shows `5 PORTED` and
+  `PC-E500  SC62015  READY`, DOWN×4 + Enter opens the detail page, Enter → SWITCH
+  MACHINE dialog, LEFT + Enter switches to PC-E500 (config now `machine=pce500`); Esc
+  (BREAK) powers on to `S2(CARD):NEW CARD / PF1 — INITIALIZE / PF2 — DO NOT INITIALIZE`;
+  Alt+U (PF2) → `S1(MAIN):NEW CARD / PF1 — INITIALIZE`; Alt+W (PF1) → `MAIN MENU`
+  ([BASIC][CAL][MATRIX][STAT][ENG]); Alt+Q (BASIC) → `>` prompt; `PRINT 3+4` + Enter
+  shows `7` right-aligned. APPLaunch service restored active after the run.
+- Captured live frames (320x170): `docs/screenshots/device/v6_0_pce500_machine_list.png`,
+  `v6_1_pce500_boot.png`, `v6_2_pce500_print7.png` (v0.6.0);
+  `docs/screenshots/device/v5_0_pc1600_machine_list.png`,
   `v5_1_pc1600_boot.png`, `v5_2_pc1600_print3.png` (v0.5.0);
   `docs/screenshots/device/v3_0_machine_list.png`,
   `v3_1_machine_detail_pc1500.png`, `v3_2_switch_confirm.png`, `v3_3_pc1500_boot.png`,
