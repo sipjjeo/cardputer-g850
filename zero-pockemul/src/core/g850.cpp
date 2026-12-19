@@ -228,6 +228,7 @@ bool Machine::init(Kind kind, const uint8_t *rom, size_t size) {
     io3_out_ = pin11_if_ = pio8_io_ = pio8_out_ = 0;
     ks1_ = ks2_ = key_break_ = 0;
     timer_ = 0; timer_acc_ = 0;
+    if (bus_) { bus_->pocketPins(false, false, false, false); bus_->tick(0); }
     lcd_reset_state();
     memset(down_, 0, sizeof down_);
     sync_pages();
@@ -343,6 +344,14 @@ uint8_t Machine::get_key() const {
     return data;
 }
 
+bool Machine::pinval(int n) const { return bus_ && ((pin11vals() >> (n - 1)) & 1); }
+int Machine::pin11vals() const { return bus_ ? bus_->pinValues() : 0; }
+void Machine::pushPins() {
+    if (!bus_) return;
+    const bool io3 = (pin11_if_ == 0);   // PIN11IF_3IO
+    bus_->pocketPins(io3 && (io3_out_ & 0x80), io3 && (io3_out_ & 0x02), io3 && (io3_out_ & 0x01), false);
+}
+
 // PockEmul Cg850v::in() (8-bit port decode).
 int Machine::inport(int a) {
     switch (a) {
@@ -361,9 +370,10 @@ int Machine::inport(int a) {
     case 0x1c: return 0;
     case 0x1d: return 0x08;
     case 0x1e: return 0;
-    case 0x1f: return key_break_;   // no CE-126P / SIO attached yet: MT_IN, ACK, D_IN = 0
+    case 0x1f: return key_break_ | (xin_enabled_ ? ((pinval(6) ? 0x04 : 0)) : 0) | (pinval(9) ? 0x02 : 0) |
+                      (pinval(8) ? 0x01 : 0);   // PIN_MT_IN=6, PIN_ACK=9, PIN_D_IN=8
     case 0x60: return pin11_if_;
-    case 0x62: return (0 >> 3) & ~pio8_io_;
+    case 0x62: return (pin11vals() >> 3) & ~pio8_io_ & 0xff;
     case 0x69: return rom_bank_;   // ROM reads the bank register back (needed by its bank-switch helper at 0xBAB2)
     case 0x6d: return 0x00;
     case 0x6f: return 0xff;
@@ -384,6 +394,9 @@ void Machine::outport(int a, int v) {
     case 0x12:
         ks2_ = v & 0x03;
         break;
+    case 0x14:
+        timer_ = 0;   // ROM writes 0x14 to clear the 1s timer flag between printer ACK retries (zero core did the same)
+        break;
     case 0x15:
         xin_enabled_ = v & 0x80;
         break;
@@ -395,6 +408,8 @@ void Machine::outport(int a, int v) {
         break;
     case 0x18:
         io3_out_ = v & 0xc3;
+        pushPins();
+        { uint64_t ns = cyc_ * 125ULL; if (bus_) bus_->tick(ns); }
         break;
     case 0x19:
         rom_bank_ = v & 0x0f;
@@ -412,6 +427,8 @@ void Machine::outport(int a, int v) {
         break;
     case 0x60:
         pin11_if_ = v & 0x03;
+        pushPins();
+        { uint64_t ns = cyc_ * 125ULL; if (bus_) bus_->tick(ns); }
         break;
     case 0x61:
         pio8_io_ = v;
@@ -474,8 +491,10 @@ void Machine::run(uint32_t cycles) {
         const uint64_t target = cyc_ + n;
         while (cyc_ < target) {
             if (z_.halted) { cyc_ = target; break; }
-            z80_run(&z_, z_.cyc + uint32_t(target - cyc_));
+            const uint64_t next = std::min<uint64_t>(target, cyc_ + 64);   // fine slices keep external devices in step
+            z80_run(&z_, z_.cyc + uint32_t(next - cyc_));
             cyc_ = z_.cyc;
+            if (bus_) bus_->tick(cyc_ * 125ULL);
         }
         slice_tail(n);
         cycles -= n;

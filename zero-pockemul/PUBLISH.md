@@ -7,9 +7,9 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 ## Package
 
-- Debian package path: `zero-pockemul/build/pockemul-zero_0.1.0_arm64.deb`
+- Debian package path: `zero-pockemul/build/pockemul-zero_0.2.0_arm64.deb`
 - Package: `pockemul-zero`
-- Version: `0.1.0`
+- Version: `0.2.0`
 - Architecture: `arm64`
 - Maintainer: sipjjeo <sipjjeo@users.noreply.github.com>
 - APPLaunch desktop path: `/usr/share/APPLaunch/applications/pockemul-zero.desktop`
@@ -25,7 +25,7 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 - Application name: PockEmul G850V
 - One-line summary (maximum 80 characters): PockEmul's SHARP PC-G850V core ported to Cardputer Zero (fbdev+evdev)
-- Description: Native aarch64 port of PockEmul's SHARP PC-G850V machine core (ports, memory banking, SED1560 LCD controller, keyboard matrix, interrupts) onto the Cardputer Zero 320x170 fbdev UI shell with 6 themes, 8-page menu and full 82-key layered keymap. ROM image not included; user supplies a 16KB-aligned PC-G850V ROM.
+- Description: Native aarch64 port of PockEmul's SHARP PC-G850V machine core (ports, memory banking, SED1560 LCD controller, keyboard matrix, interrupts) onto the Cardputer Zero 320x170 fbdev UI shell with 6 themes, 9-page menu, full 82-key layered keymap, virtual CE-126P printer (paper view) and CE-152 cassette (16 kHz WAV tape record/play). ROM image not included; user supplies a 16KB-aligned PC-G850V ROM.
 - Categories (maximum 6): Emulator, Retro, Tools
 
 ## Assets

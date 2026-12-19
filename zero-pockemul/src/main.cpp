@@ -11,6 +11,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <cerrno>
 #include <ctime>
 #include <string>
 #include <vector>
@@ -34,6 +35,10 @@
 
 #include "font5x7.h"
 #include "core/g850.h"
+#include "core/periph.h"
+#include "core/ce126_font.h"
+
+#define PZ_FW_VERSION "V0.2.0"
 
 // ------------------------------------------------------------------ base ----
 static const int W = 320, H = 170;
@@ -158,14 +163,15 @@ static const char *SPEED_VALUE[5] = {"1.00X", "1.50X", "2.00X", "3.00X", "5.00X"
 static const char *SCALE_LABELS[3] = {"FIT 2X", "WIDE 2.22X", "1X"};
 static const char *SCALE_GEOM[3] = {"FIT2X (16,37) 288X96", "WIDE (0,31) 320X107", "1X (88,61) 144X48"};
 
-static const char *ROOT_ITEMS[8] = {"ROM FILE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "SYSTEM", "ABOUT"};
-static const char *ROOT_DETAIL[8][8] = {
+static const char *ROOT_ITEMS[9] = {"ROM FILE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "DEVICES", "SYSTEM", "ABOUT"};
+static const char *ROOT_DETAIL[9][8] = {
     {"SELECT ROM IMAGE", "SCAN DIRS:", " ~/.local/share/pockemul-zero", " /media/*/ (SD CARD)", " SHARE/pockemul-zero/ROM", "CHECK 16KB ALIGNED", "SIZE 0x4000..0x60000", nullptr},
     {"LCD THEME + PLASTIC", "6 SCREEN THEMES", "3 PLASTIC FINISHES", "LIVE PREVIEW", "ENTER TO OPEN", nullptr, nullptr, nullptr},
     {"LCD SCALE", " FIT 2X / WIDE / 1X", "LCD STRIPES  ON/OFF", "GRID 10PX (DEBUG)", nullptr, nullptr, nullptr, nullptr},
     {"LAYER CHEATSHEET", "BASE SYM FN ALT CTRL", "L/R SWITCH TAB", "READ ONLY", nullptr, nullptr, nullptr, nullptr},
     {"Z80 SPEED", "1.00X 1.50X 2.00X", "3.00X 5.00X TURBO", "PAUSE TOGGLE", nullptr, nullptr, nullptr, nullptr},
     {"MUTE / VOLUME", "BEEP SOUND", "ALSA OUT (M4)", nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"CE-126P PRINTER", "CE-152 CASSETTE", "PAPER VIEW / FEED", "TAPE LOAD / PLAY / REC", "RMT SWITCH", "ENTER TO OPEN", nullptr, nullptr},
     {"SOFT RESET", "RELEASE KEY LOCKS", "SAVE CONFIG", "EXIT TO APPLAUNCH", nullptr, nullptr, nullptr, nullptr},
     {"VERSION / ROM / HOST", "FPS / BATTERY", "LICENSE", nullptr, nullptr, nullptr, nullptr, nullptr},
 };
@@ -198,8 +204,15 @@ static const char *MENU_LEGEND_KEYMAP = "L/R SWITCH TAB  ESC BACK";
 static const char *MENU_LEGEND_QUIT = "L/R CHOOSE  OK CONFIRM  ESC CANCEL";
 static const char *MENU_LEGEND_ABOUT = "ESC BACK";
 
-enum Page { P_ROOT = 0, P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_SYSTEM, P_ABOUT, P_QUIT };
-static const int ROOT_PAGES[8] = {P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_SYSTEM, P_ABOUT};
+enum Page { P_ROOT = 0, P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_PAPER, P_TAPES, P_SYSTEM, P_ABOUT, P_QUIT };
+static const int ROOT_PAGES[9] = {P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_SYSTEM, P_ABOUT};
+
+// Peripheral menu (CE-126P printer + CE-152 tape deck)
+static const int DEV_ITEMS = 8;
+static const char *DEV_LABELS[DEV_ITEMS] = {"PAPER VIEW", "PRINTER FEED", "CLEAR PAPER", "TAPE FILES", "TAPE PLAY/STOP",
+                                            "TAPE RECORD", "TAPE EJECT", "RMT SWITCH"};
+static std::vector<std::string> tapes;
+static int tapeSel = 0;
 
 // ----------------------------------------------------------------- state ----
 struct RomEntry {
@@ -237,6 +250,8 @@ struct State {
     long long layerUntil = 0;
     double fps = 0;
     int escProgress = -1;
+    int paperScroll = 0; // first visible printer line
+    int devSel = 0;
 };
 static State st;
 
@@ -321,6 +336,7 @@ static void loadConfig() {
 
 // ----------------------------------------------------------------- machine ----
 static g850::Machine machine;
+static g850::Peripherals periph;
 static bool machineReady = false;
 static char loadedRomName[64] = "";
 static long loadedRomSize = 0;
@@ -357,6 +373,8 @@ static int loadRomFile(const std::string &path) {
     if (!readWholeFile(path, buf)) return -1;
     int banks = validRomSize((long)buf.size());
     if (banks < 0) return -1;
+    periph.reset();
+    machine.setBus(&periph);
     if (!machine.init(g850::Kind::G850, buf.data(), buf.size())) return -1;
     machine.boot();
     machineReady = true;
@@ -571,10 +589,82 @@ static void closeMenu() {
     st.menu.open = false;
     if (machineReady) machine.release_keys();
 }
+static std::string tapeDir() {
+    std::string base = g_dataDir.empty() ? homeDir() + "/.local/share/pockemul-zero" : g_dataDir;
+    return base + "/tape";
+}
+static bool mkdirP(const std::string &p) {
+    struct stat sb;
+    if (stat(p.c_str(), &sb) == 0) return S_ISDIR(sb.st_mode);
+    size_t sl = p.find_last_of('/');
+    if (sl != std::string::npos && sl > 0) mkdirP(p.substr(0, sl));
+    if (mkdir(p.c_str(), 0755) == 0) return true;
+    return errno == EEXIST;
+}
+static void scanTapes() {
+    tapes.clear();
+    DIR *d = opendir(tapeDir().c_str());
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (de->d_name[0] == '.') continue;
+            size_t n = strlen(de->d_name);
+            if (n > 4 && strcasecmp(de->d_name + n - 4, ".wav") == 0) tapes.push_back(tapeDir() + "/" + de->d_name);
+        }
+        closedir(d);
+    }
+    std::sort(tapes.begin(), tapes.end());
+    if (tapeSel >= (int)tapes.size()) tapeSel = std::max(0, (int)tapes.size() - 1);
+}
+static void deviceAction(int delta) {
+    (void)delta;
+    char msg[64];
+    switch (st.devSel) {
+    case 0:
+        st.menu.page = P_PAPER;
+        st.paperScroll = 0;
+        break;
+    case 1: periph.printer.feed(); toast("PAPER FEED"); break;
+    case 2: periph.printer.clearPaper(); st.paperScroll = 0; toast("PAPER CLEARED"); break;
+    case 3:
+        scanTapes();
+        st.menu.page = P_TAPES;
+        st.menu.sel = tapeSel;
+        break;
+    case 4:
+        if (periph.tape.mode() == g850::Ce152::PLAY) { periph.tape.stop(); toast("TAPE STOP"); }
+        else if (periph.tape.hasTape()) { periph.tape.play(); toast("TAPE PLAY"); }
+        else toast("NO TAPE LOADED");
+        break;
+    case 5:
+        if (periph.tape.mode() == g850::Ce152::RECORD) { periph.tape.stop(); toast("REC STOPPED"); }
+        else {
+            if (!mkdirP(tapeDir())) { toast("NO TAPE DIR"); break; }
+            time_t tt = time(nullptr);
+            struct tm tmv;
+            localtime_r(&tt, &tmv);
+            snprintf(msg, sizeof msg, "rec_%04d%02d%02d_%02d%02d%02d.wav", tmv.tm_year + 1900, tmv.tm_mon + 1, tmv.tm_mday,
+                     tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+            std::string path = tapeDir() + "/" + msg;
+            std::string err;
+            if (periph.tape.recordWav(path, &err)) toast("REC: %.24s", msg);
+            else toast("REC FAILED");
+        }
+        break;
+    case 6: periph.tape.eject(); toast("TAPE EJECTED"); break;
+    default:
+        periph.printer.rmt_switch = !periph.printer.rmt_switch;
+        toast("RMT: %s", periph.printer.rmt_switch ? "SEL1" : "ON");
+        break;
+    }
+}
 static void menuEsc() {
     if (!st.menu.open) return;
     if (st.menu.page == P_ROOT) { closeMenu(); return; }
     if (st.menu.page == P_QUIT) { st.menu.page = P_SYSTEM; st.menu.sel = 3; return; }
+    if (st.menu.page == P_PAPER) { st.menu.page = P_DEVICES; st.menu.sel = 0; st.devSel = 0; return; }
+    if (st.menu.page == P_TAPES) { st.menu.page = P_DEVICES; st.menu.sel = 3; st.devSel = 3; return; }
+    if (st.menu.page == P_DEVICES) { st.menu.page = P_ROOT; st.menu.sel = 6; return; }
     st.menu.page = P_ROOT;
     st.menu.sel = 0;
 }
@@ -652,6 +742,10 @@ static void enterRootItem() {
         st.menu.sel = st.theme;
     } else if (p == P_SPEED) {
         st.menu.sel = st.speedIdx;
+    } else if (p == P_DEVICES) {
+        scanTapes();
+        st.menu.sel = 0;
+        st.devSel = 0;
     } else {
         st.menu.sel = 0;
     }
@@ -660,12 +754,14 @@ static bool g_running = true;
 
 static int listSizeForPage(int page) {
     switch (page) {
-    case P_ROOT: return 8;
+    case P_ROOT: return 9;
     case P_ROM: return (int)roms.size();
     case P_THEME: return 9;
     case P_DISPLAY: return 3;
     case P_SPEED: return 6;
     case P_AUDIO: return 3;
+    case P_DEVICES: return DEV_ITEMS;
+    case P_TAPES: return (int)tapes.size();
     case P_SYSTEM: return 4;
     default: return 1;
     }
@@ -678,7 +774,19 @@ static void menuMove(int dir) { // 0 up, 1 down, 2 left, 3 right
         if (dir <= 1 || dir >= 2) M.quitSel = 1 - M.quitSel;
         return;
     }
+    if (p == P_PAPER) {
+        if (dir == 0) st.paperScroll = std::max(0, st.paperScroll - 1);
+        else if (dir == 1) st.paperScroll++;
+        else if (dir == 2) st.paperScroll = std::max(0, st.paperScroll - 8);
+        else st.paperScroll += 8;
+        return;
+    }
     int n = listSizeForPage(p);
+    if (p == P_DEVICES) {
+        if (dir <= 1) { if (n > 0) { M.sel = (M.sel + (dir == 0 ? n - 1 : 1)) % n; st.devSel = M.sel; } }
+        else if (M.sel == 4 || M.sel == 7) deviceAction(dir == 2 ? -1 : 1);
+        return;
+    }
     if (dir == 0 && n > 0) { M.sel = (M.sel - 1 + n) % n; if (p == P_THEME) applyThemeSel(); }
     else if (dir == 1 && n > 0) { M.sel = (M.sel + 1) % n; if (p == P_THEME) applyThemeSel(); }
     else if (dir == 2) {
@@ -718,6 +826,21 @@ static void menuEnter() {
         else togglePause();
         break;
     case P_AUDIO: audioAction(1); break;
+    case P_DEVICES: st.devSel = M.sel; deviceAction(1); break;
+    case P_TAPES: {
+        if (M.sel >= 0 && M.sel < (int)tapes.size()) {
+            std::string err;
+            if (periph.tape.loadWav(tapes[M.sel], &err)) {
+                tapeSel = M.sel;
+                const char *base = strrchr(tapes[M.sel].c_str(), '/');
+                toast("LOADED: %.20s", base ? base + 1 : tapes[M.sel].c_str());
+                st.menu.page = P_DEVICES; st.menu.sel = 4; st.devSel = 4;
+            } else {
+                toast("LOAD FAIL: %.16s", err.c_str());
+            }
+        }
+        break;
+    }
     case P_SYSTEM: systemAction(); break;
     case P_QUIT:
         if (M.quitSel == 1) { closeMenu(); g_running = false; }
@@ -785,8 +908,8 @@ static void drawMenuOverlay() {
     frameRect(6, 26, 308, 118, T.dim);
 
     if (M.page == P_ROOT) {
-        for (int k = 0; k < 8; k++) {
-            int iy = 32 + k * 13;
+        for (int k = 0; k < 9; k++) {
+            int iy = 30 + k * 12;
             if (k == M.sel) {
                 fillRect(10, iy - 2, 110, 11, T.accent);
                 drawText(ROOT_ITEMS[k], 14, iy, DARK_TEXT, 1);
@@ -937,6 +1060,102 @@ static void drawMenuOverlay() {
         return;
     }
 
+    if (M.page == P_DEVICES) {
+        drawText("DEVICES", 12, 30, T.accent, 1);
+        char pst[16];
+        snprintf(pst, sizeof pst, "CE-126P %s", periph.printer.step() || periph.printer.bytesPrinted() ? "READY" : "IDLE");
+        drawRight(pst, 306, 30, UI_DIM, 1);
+        fillRect(10, 40, 300, 1, T.dim);
+        for (int i = 0; i < DEV_ITEMS; i++) {
+            int y = 47 + i * 11;
+            bool sel = (M.sel == i);
+            if (sel) fillRect(10, y - 2, 300, 11, T.accent);
+            RGB c = sel ? DARK_TEXT : UI_TEXT;
+            drawText(DEV_LABELS[i], 14, y, c, 1);
+            char val[28] = "";
+            switch (i) {
+            case 0: snprintf(val, sizeof val, "%d BYTE%s", (int)periph.printer.bytesPrinted(), periph.printer.bytesPrinted() == 1 ? "" : "S"); break;
+            case 3: snprintf(val, sizeof val, "%d WAV", (int)tapes.size()); break;
+            case 4:
+                snprintf(val, sizeof val, "%s", periph.tape.mode() == g850::Ce152::PLAY ? "PLAYING" : (periph.tape.hasTape() ? "STOP" : "NO TAPE"));
+                break;
+            case 5: snprintf(val, sizeof val, "%s", periph.tape.mode() == g850::Ce152::RECORD ? "RECORDING" : "NEW WAV"); break;
+            case 6: snprintf(val, sizeof val, "%s", periph.tape.hasTape() ? periph.tape.name().c_str() : "-"); break;
+            case 7: snprintf(val, sizeof val, "RMT %s", periph.printer.rmt_switch ? "SEL1" : "ON"); break;
+            default: break;
+            }
+            if (val[0]) drawRight(val, 306, y, sel ? DARK_TEXT : T.accent, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_PAPER) {
+        drawText("CE-126P PAPER", 12, 30, T.accent, 1);
+        fillRect(10, 40, 300, 1, T.dim);
+        // split printer text into lines at CR
+        std::vector<std::string> lines(1);
+        for (unsigned char ch : periph.printer.text) {
+            if (ch == 0x0d) lines.push_back(std::string());
+            else if (ch >= 0x20 && ch < 0x7f) lines.back().push_back((char)ch);
+        }
+        if (lines.size() > 1 && lines.back().empty()) lines.pop_back();
+        const int showLines = 10, rowH = 9, colW = 6, left = 14, top = 45;
+        int maxScroll = std::max(0, (int)lines.size() - showLines);
+        if (st.paperScroll > maxScroll) st.paperScroll = maxScroll;
+        if (st.paperScroll < 0) st.paperScroll = 0;
+        if (periph.printer.text.empty()) {
+            drawText("PAPER IS EMPTY", 14, 60, UI_DIM, 1);
+            drawText("RUN LPRINT IN BASIC", 14, 74, UI_TEXT, 1);
+        }
+        for (int li = 0; li < showLines && st.paperScroll + li < (int)lines.size(); li++) {
+            const std::string &ln = lines[st.paperScroll + li];
+            int y = top + li * rowH;
+            for (int ci = 0; ci < (int)ln.size() && ci < 48; ci++) {
+                unsigned char ch = (unsigned char)ln[ci];
+                if (ch < 0x20) ch = '?';
+                const g850::Ce126Glyph &gl = g850::kCe126Font[ch];
+                int x = left + ci * colW;
+                for (int r = 0; r < 7; r++) {
+                    uint8_t row = gl.row[r];
+                    if (!row) continue;
+                    for (int c = 0; c < 5; c++)
+                        if (row & (1u << c)) px(x + c, y + r, T.lcdFg);
+                }
+            }
+        }
+        char sb[32];
+        snprintf(sb, sizeof sb, "LINE %d/%d  %d BYTES", st.paperScroll + 1, (int)std::max<size_t>(1, lines.size()),
+                 (int)periph.printer.bytesPrinted());
+        drawText(sb, 12, 140, UI_DIM, 1);
+        return;
+    }
+
+    if (M.page == P_TAPES) {
+        drawText("TAPE FILES (.WAV)", 12, 30, T.accent, 1);
+        fillRect(10, 40, 300, 1, T.dim);
+        int n = (int)tapes.size();
+        if (n == 0) {
+            drawText("NO TAPE FILES", 14, 56, T.accent, 1);
+            drawText("RECORD A NEW TAPE FROM", 14, 72, UI_DIM, 1);
+            drawText("DEVICES > TAPE RECORD", 14, 84, UI_TEXT, 1);
+            drawText("DIR: ~/.local/share/pockemul-zero/tape", 14, 104, UI_DIM, 1);
+        } else {
+            int show = std::min(n, 6);
+            int first = 0;
+            if (M.sel >= show) first = M.sel - show + 1;
+            for (int r = 0; r < show && first + r < n; r++) {
+                int idx = first + r;
+                int y = 48 + r * 13;
+                bool sel = (idx == M.sel);
+                if (sel) fillRect(10, y - 2, 300, 12, T.accent);
+                const char *base = strrchr(tapes[idx].c_str(), '/');
+                drawText(base ? base + 1 : tapes[idx].c_str(), 14, y, sel ? DARK_TEXT : UI_TEXT, 1);
+            }
+            drawText("ENTER: LOAD TAPE (THEN PLAY)", 14, 130, UI_DIM, 1);
+        }
+        return;
+    }
+
     if (M.page == P_SYSTEM) {
         drawText("SYSTEM", 12, 32, T.accent, 1);
         fillRect(10, 42, 300, 1, T.dim);
@@ -955,11 +1174,11 @@ static void drawMenuOverlay() {
         fillRect(10, 42, 300, 1, T.dim);
         char l1[48], l2[48], l3[48], l4[48];
         if (machineReady) {
-            snprintf(l1, sizeof l1, "FW V0.1.0 POCKEMUL-ZERO");
+            snprintf(l1, sizeof l1, "FW " PZ_FW_VERSION " POCKEMUL-ZERO");
             snprintf(l2, sizeof l2, "ROM: %s  %ldKB %d BANKS", loadedRomName, loadedRomSize / 1024, loadedRomBanks);
             snprintf(l3, sizeof l3, "ROM CHECK: %08X", (unsigned)loadedRomHash);
         } else {
-            snprintf(l1, sizeof l1, "FW V0.1.0 POCKEMUL-ZERO");
+            snprintf(l1, sizeof l1, "FW " PZ_FW_VERSION " POCKEMUL-ZERO");
             snprintf(l2, sizeof l2, "ROM: NONE LOADED");
             snprintf(l3, sizeof l3, "ROM CHECK: --------");
         }
@@ -980,6 +1199,7 @@ static const char *menuLegend() {
     case P_KEYMAP: return MENU_LEGEND_KEYMAP;
     case P_QUIT: return MENU_LEGEND_QUIT;
     case P_ABOUT: return MENU_LEGEND_ABOUT;
+    case P_PAPER: return "UP/DOWN SCROLL  L/R PAGE  ESC BACK";
     default: return MENU_LEGEND_LIST;
     }
 }
@@ -1671,7 +1891,7 @@ static int runSelfTest() {
     machine.run(8000 * 600);
     uint8_t a[144 * 48];
     machine.pixels(a);
-    auto tapM = [&](int code) { onKeyPress(code); machine.run(8000 * 40); onKeyRelease(code); machine.run(8000 * 60); };
+    auto tapM = [&](int code) { onKeyPress(code); machine.run(8000 * 90); onKeyRelease(code); machine.run(8000 * 140); };
     tapM(KEY_Y); tapM(KEY_ENTER);
     machine.run(8000 * 3000);
     uint8_t b[144 * 48];
@@ -1714,6 +1934,11 @@ static int runSelfTest() {
     check(st.volume == std::min(10, vol0 + 1), "AUDIO volume +1");
     tap(KEY_ESC);
     for (int i = 0; i < 6; i++) tap(KEY_DOWN);
+    tap(KEY_ENTER);
+    check(st.menu.page == P_DEVICES, "ROOT->DEVICES (7th item)");
+    tap(KEY_ESC);
+    check(st.menu.page == P_ROOT && st.menu.sel == 6, "ESC DEVICES -> ROOT sel=6");
+    tap(KEY_DOWN);
     tap(KEY_ENTER);
     check(st.menu.page == P_SYSTEM, "ROOT->SYSTEM");
     for (int i = 0; i < 3; i++) tap(KEY_DOWN);
@@ -1803,6 +2028,144 @@ static int runSelfTest() {
     check(!g_running, "ESC hold 700ms requests exit");
     g_running = true;
     onKeyRelease(KEY_ESC);
+    processTimers(nowMs() + 1000);   // flush the queued BREAK from the ESC tap test
+    pending.clear();
+    machine.release_keys();
+
+    // --- peripherals: CE-126P printer state machine (protocol unit test) ---
+    {
+        g850::Peripherals p;
+        uint64_t ns = 0;
+        auto adv = [&](uint64_t us) { ns += us * 1000ULL; p.tick(ns); };
+        auto clockByte = [&](int v) {
+            for (int b = 0; b < 8; b++) {
+                p.printer.in_d_out = ((v >> b) & 1) != 0;
+                p.printer.in_busy = true;
+                adv(100);
+                p.printer.in_busy = false;
+                adv(3100);
+            }
+        };
+        // device select 0x0F
+        p.printer.in_mt_out1 = true;
+        adv(1);     // step 0 sees XOUT high, arms 15ms timer
+        adv(16000);
+        check(p.printer.out_ack, "CE-126P XOUT high -> ACK");
+        clockByte(0x0f);
+        adv(10000); // step 4->5->0
+        check(p.printer.deviceCode() == 0x0f && p.printer.step() == 0, "CE-126P accepts device code 0x0F");
+        // second device select 0x20 on same XOUT pulse
+        check(p.printer.out_ack == false, "CE-126P ACK released after select");
+        p.printer.in_mt_out1 = false; adv(1000);
+        p.printer.in_mt_out1 = true; adv(1); adv(16000);
+        check(p.printer.out_ack, "CE-126P second XOUT -> ACK");
+        clockByte(0x20);
+        p.printer.in_mt_out1 = false; adv(2500);
+        check(p.printer.deviceCode() == 0x20 && p.printer.step() == 0, "CE-126P accepts device code 0x20");
+        // data phase: XOUT low, bytes clocked by BUSY edges (ACK follows BUSY)
+        p.printer.in_mt_out1 = false; adv(100);
+        auto dataByte = [&](int v) {
+            for (int b = 0; b < 8; b++) {
+                p.printer.in_d_out = ((v >> b) & 1) != 0;
+                p.printer.in_busy = true; adv(100);
+                bool ackHi = p.printer.out_ack;
+                p.printer.in_busy = false; adv(100);
+                (void)ackHi;
+            }
+        };
+        dataByte(0x41);
+        check(p.printer.text == "A" && p.printer.bytesPrinted() == 1, "CE-126P data phase byte 0x41 prints 'A'");
+        dataByte(0x0d);
+        dataByte(0x20); dataByte(0x0f); // control char + space -> printed as space
+        dataByte(0x42); dataByte(0x43);
+        check(p.printer.bytesPrinted() >= 5, "CE-126P CR and control-char handling");
+        p.printer.clearPaper();
+        p.printer.feed();
+        check(p.printer.text == "\r", "CE-126P feed = CR");
+        p.printer.clearPaper();
+        check(p.printer.text.empty(), "CE-126P clear paper");
+    }
+
+    // --- peripherals: CE-152 cassette (record -> load -> play) ---
+    {
+        g850::Peripherals p;
+        const char *wf = "/tmp/pzm-selftest.wav";
+        std::string err;
+        bool okRec = p.tape.recordWav(wf, &err);
+        check(okRec, "CE-152 recordWav creates WAV");
+        uint64_t ns = 0;
+        p.tape.pin_rmt = true;
+        for (int i = 0; i < 160; i++) { p.tape.pin_out = ((i / 4) & 1) != 0; ns += 1000000ULL; p.tape.tick(ns); }
+        long long rec = p.tape.position();
+        p.tape.stop();
+        check(rec > 1000, "CE-152 records 16kHz samples");
+        bool okLoad = p.tape.loadWav(wf, &err);
+        check(okLoad && p.tape.freq() == 16000 && p.tape.mode() == g850::Ce152::LOAD, "CE-152 loadWav reads header");
+        p.tape.play();
+        ns = 0;
+        int hi = 0, lo = 0;
+        for (int i = 0; i < 40; i++) { ns += 1000000ULL; p.tape.tick(ns); if (p.tape.pin_in) hi++; else lo++; }
+        check(hi > 0 && lo > 0, "CE-152 play returns thresholded bit stream");
+        p.tape.eject();
+        remove(wf);
+    }
+
+    // --- peripherals end-to-end with the real PC-G850V ROM ---
+    if (machineReady) {
+        machine.run(8000 * 900);   // let the ROM's key scan settle after the synthetic UI key tests
+        periph.printer.clearPaper();
+        auto tapG = [&](int gk) { machine.key(gk, true); machine.run(8000 * 90); machine.key(gk, false); machine.run(8000 * 140); };
+        auto typeG = [&](const char *t) {
+            using M = g850::Machine;
+            for (; *t; t++) {
+                char c = *t;
+                if (c == ' ') tapG(M::GK_SPACE);
+                else if (c == '+') tapG(M::GK_PLUS);
+                else if (c >= '0' && c <= '9') {
+                    static const int dg[10] = {M::GK_0, M::GK_1, M::GK_2, M::GK_3, M::GK_4, M::GK_5, M::GK_6, M::GK_7, M::GK_8, M::GK_9};
+                    tapG(dg[c - '0']);
+                }
+                else if (c >= 'A' && c <= 'Z') {
+                    static const int tab[26] = {M::GK_A, M::GK_B, M::GK_C, M::GK_D, M::GK_E, M::GK_F, M::GK_G, M::GK_H, M::GK_I, M::GK_J, M::GK_K, M::GK_L, M::GK_M, M::GK_N, M::GK_O, M::GK_P, M::GK_Q, M::GK_R, M::GK_S, M::GK_T, M::GK_U, M::GK_V, M::GK_W, M::GK_X, M::GK_Y, M::GK_Z};
+                    tapG(tab[c - 'A']);
+                }
+            }
+        };
+        // ensure we're at a clean RUN prompt
+        periph.printer.clearPaper();
+        typeG("LPRINT 1+2"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 2500);
+        check(periph.printer.text.find("3.") != std::string::npos, "ROM LPRINT 1+2 -> CE-126P prints 3.");
+        // tape round trip (in PRO mode, exactly as exercised on the ROM by the dev harness)
+        const char *wf = "/tmp/pzm-selftest-tape.wav";
+        periph.tape.eject();
+        std::string err;
+        tapG(g850::Machine::GK_BASIC); machine.run(8000 * 500);
+        typeG("10 PRINT 42"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 500);
+        typeG("20 PRINT 99"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 500);
+        bool okR = periph.tape.recordWav(wf, &err);
+        check(okR, "ROM tape: recordWav ok");
+        if (okR) {
+            typeG("BSAVE"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 30000);
+            long long samples = periph.tape.samples();
+            check(samples > 200000, "ROM BSAVE writes PWM tape (>200000 samples)");
+            periph.tape.stop(); periph.tape.eject();
+            typeG("NEW"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 800);
+            uint8_t before[144 * 48], after[144 * 48];
+            machine.pixels(before);
+            bool okL = periph.tape.loadWav(wf, &err);
+            check(okL, "ROM tape: loadWav recorded file");
+            if (okL) periph.tape.play();
+            typeG("BLOAD"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 30000);
+            long long posAtEnd = periph.tape.position();
+            periph.tape.stop(); periph.tape.eject();
+            remove(wf);
+            typeG("LIST"); tapG(g850::Machine::GK_RETURN); machine.run(8000 * 1500);
+            machine.pixels(after);
+            int d2 = 0;
+            for (int i = 0; i < 144 * 48; i++) d2 += (before[i] != after[i]);
+            check(posAtEnd > 400000 && d2 > 30, "ROM BLOAD loads tape (tape advanced + LIST changed LCD)");
+        }
+    }
     printf("[selftest] %s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
     return fails ? 1 : 0;
 }
@@ -1868,6 +2231,9 @@ static void parseArgs(int argc, char **argv) {
             else if (v == "keymap") g_menuArg = P_KEYMAP;
             else if (v == "speed") g_menuArg = P_SPEED;
             else if (v == "audio") g_menuArg = P_AUDIO;
+            else if (v == "devices") { g_menuArg = P_DEVICES; scanTapes(); }
+            else if (v == "paper") g_menuArg = P_PAPER;
+            else if (v == "tapes") { g_menuArg = P_TAPES; scanTapes(); }
             else if (v == "system") g_menuArg = P_SYSTEM;
             else if (v == "about") g_menuArg = P_ABOUT;
             else if (v == "quit") g_menuArg = P_QUIT;

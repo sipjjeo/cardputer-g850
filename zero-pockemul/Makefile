@@ -14,7 +14,7 @@ OUT    ?= $(BUILD)/pockemul-zero
 
 CFLAGS   := -O2 -std=gnu11 -Wall -Wextra -I src -I src/core
 CXXFLAGS := -O2 -std=gnu++17 -Wall -Wextra -I src -I src/core
-COREOBJ  := $(BUILD)/g850.o $(BUILD)/z80.o
+COREOBJ  := $(BUILD)/g850.o $(BUILD)/periph.o $(BUILD)/z80.o
 
 .PHONY: all clean
 
@@ -23,10 +23,13 @@ all: $(OUT)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(BUILD)/main.o: src/main.cpp src/font5x7.h src/core/g850.h | $(BUILD)
+$(BUILD)/main.o: src/main.cpp src/font5x7.h src/core/g850.h src/core/periph.h src/core/ce126_font.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/g850.o: src/core/g850.cpp src/core/g850.h src/core/z80.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/periph.o: src/core/periph.cpp src/core/periph.h src/core/ce126_font.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/z80.o: src/core/z80.c src/core/z80.h | $(BUILD)

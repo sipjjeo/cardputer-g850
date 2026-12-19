@@ -20,13 +20,32 @@ This directory lives on the `pockemul-zero` branch; the ESP32 firmware and the
 Not reused: PockEmul's Qt front-end and its `cpu/z80.cpp` (tightly coupled to Qt).
 The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED build).
 
-Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 8-page menu, themes, key
+Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
+
+## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
+
+Port 0x1F now carries `key_break_`, `MT_IN` (XIN), `ACK` and `D_IN`; port 0x62 returns
+the pocket-pin levels (`pin11vals >> 3 & ~pio8io`). The two PockEmul peripheral devices are
+ported Qt-free into `src/core/periph.cpp` and attached to the machine via `PocketBus`:
+
+| PockEmul source | Ported into | Notes |
+|---|---|---|
+| `src/machine/sharp/Ce126.cpp` — CE-126P printer / plotter / RMT switch | `src/core/periph.cpp` (`Ce126`) | Device codes 0x0F/0x20/0x21/0x45/0xFF, LSB-first BUSY/ACK handshake, 24 (or 16) column ASCII text buffer, `LPRINT` works against the real ROM |
+| `src/machine/sharp/ce152.cpp` — CE-152 cassette | `src/core/periph.cpp` (`Ce152`) | 16 kHz mono 8-bit WAV record/play (`recordWav`/`loadWav`/`play`/`stop`/`eject`), PWM tape pulses on XOUT, data from XIN, threshold > 0x10 |
+
+Firmware details:
+
+- `out 0x14` resets the 1 s timer flag, required by the ROM's ACK retry loop (fixed in `g850.cpp`).
+- `DEVICES` menu page (9-item ROOT menu): `PAPER VIEW` (CE-126P 5×7 dot-matrix text page
+  with scrolling), `PRINTER FEED`, `CLEAR PAPER`, `TAPE FILES` (load `*.wav` from
+  `~/.local/share/pockemul-zero/tape/`), `TAPE PLAY/STOP`, `TAPE RECORD` (records to
+  `rec_YYYYMMDD_HHMMSS.wav`), `TAPE EJECT`, `RMT SWITCH`.
+- Tape files are plain 16 kHz mono 8-bit WAV; a `BSAVE` takes ~25–30 s of emulated time
+  (leader delay + PWM), the write completes back at the keyboard prompt.
 
 ## Deferred from PockEmul
 
-- CE-126P printer (`Ce126.cpp`) and CE-152 WAV cassette (`ce152.cpp`) + 11-pin wiring:
-  port 0x1F currently only carries `key_break_` (no MT_IN/ACK/D_IN), 0x62 returns 0.
 - PockEmul's other calculator models (this app is PC-G850V only).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
@@ -39,6 +58,8 @@ zero-pockemul/
   src/font5x7.h
   src/core/g850.h        machine API + debug accessors
   src/core/g850.cpp      PockEmul G850V core port
+  src/core/periph.h/.cpp CE-126P printer + CE-152 cassette on the 11-pin bus
+  src/core/ce126_font.h  CE-126P 5×7 dot-matrix font for the PAPER VIEW page
   src/core/z80.c, z80.h  superzazu/z80 (MIT)
   assets/pockemul-zero.png   256×256 APPLaunch icon
   tools/devssh.py        SSH/SFTP helper (env CZ_HOST/CZ_USER/CZ_PASS)
@@ -56,7 +77,7 @@ make BUILD=build/arm64 OUT=build/arm64/pockemul-zero \
      CC="$ZIG cc -target aarch64-linux-gnu -O2" \
      CXX="$ZIG c++ -target aarch64-linux-gnu -O2"
 sh packaging/build_deb.sh build/arm64/pockemul-zero
-# -> build/pockemul-zero_0.1.0_arm64.deb
+# -> build/pockemul-zero_0.2.0_arm64.deb
 ```
 
 Headless checks (real ROM is required, not shipped):
@@ -81,9 +102,9 @@ Headless checks (real ROM is required, not shipped):
 ## Install on the device
 
 ```sh
-scp pockemul-zero_0.1.0_arm64.deb <user>@<device>:/tmp/
+scp pockemul-zero_0.2.0_arm64.deb <user>@<device>:/tmp/
 ssh <user>@<device>
-sudo dpkg -i /tmp/pockemul-zero_0.1.0_arm64.deb
+sudo dpkg -i /tmp/pockemul-zero_0.2.0_arm64.deb
 ```
 
 ROM search order: `~/.local/share/pockemul-zero/` → `/media/*/` (SD card) →
@@ -96,7 +117,7 @@ The UI shell's key mapping is the same as `zero/`: base letters/digits, Sym symb
 Fn (F1–F12, arrows, speed/volume/theme shortcuts, KEYMAP/SYSRQ), Alt (G850 function keys
 BASIC/TEXT/CLS/2NDF/ANS/CONST/MDF/CAPS/KANA/PI …), Ctrl shortcuts (Enter menu, S screenshot,
 R reset, L ROM info, D speed, O mute, X exit). Esc tap = G850 BREAK, Esc hold 700 ms exits
-to APPLaunch. `Ctrl+Enter` opens the 8-page menu.
+to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
 
 ## Verification performed (x86_64 native)
 
@@ -107,10 +128,15 @@ to APPLaunch. `Ctrl+Enter` opens the 8-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.2.0 peripheral tests: CE-126P protocol unit test (XOUT/ACK/BUSY handshake, device
+  codes 0x0F → 0x20, text output, CR/control handling, feed, clearPaper), CE-152 WAV
+  record/load/play/eject unit test, and real-ROM end-to-end: `LPRINT 1+2` prints `3.` to
+  the CE-126P paper buffer; in PRO mode `10 PRINT 42` / `20 PRINT 99` → `BSAVE` (PWM tape
+  written) → `NEW` → tape play → `BLOAD` → `LIST` restores the lines.
 
 ## Device verification (Cardputer Zero, live)
 
-- Installed `pockemul-zero_0.1.0_arm64.deb` via `dpkg -i` on the device (hostname
+- Installed `pockemul-zero_0.2.0_arm64.deb` via `dpkg -i` on the device (hostname
   `CardputerZero`, aarch64, resolved via `cardputerzero.local` on the LAN as 192.168.2.52;
   the old 192.168.50.51 address did not answer). APPLaunch entry `PockEmul G850V` registered
   with icon; ROM copied to `~/.local/share/pockemul-zero/PC-G850V.ROM`.

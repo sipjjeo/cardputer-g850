@@ -20,6 +20,17 @@ namespace g850 {
 
 enum class Kind : int { G850 = 0 };
 
+// External device chain on the 11-pin connector (CE-126P printer + CE-152 cassette).
+struct PocketBus {
+    virtual ~PocketBus() = default;
+    // Pocket 3IO outputs change: MT_OUT1 (pin7), D_OUT (pin5), BUSY (pin4), SEL1 (pin11).
+    virtual void pocketPins(bool mt_out1, bool d_out, bool busy, bool sel1) = 0;
+    // 11-pin connector values, bit (pin-1): 3 BUSY,4 D_OUT,5 MT_IN,6 MT_OUT1,7 D_IN,8 ACK,10 SEL1.
+    virtual int pinValues() const = 0;
+    // Advance connected devices to time ns (nanoseconds since power-on, 125 ns per T-state).
+    virtual void tick(uint64_t ns) = 0;
+};
+
 class Machine {
 public:
     static constexpr int RamSize = 0x8000;
@@ -50,6 +61,8 @@ public:
     uint64_t cycles() const { return cyc_; }
     uint32_t clock_hz() const { return clock_; }
     int rom_banks() const { return rom_banks_; }
+    void setBus(PocketBus *bus) { bus_ = bus; pushPins(); }
+    PocketBus *bus() const { return bus_; }
     uint8_t *ram() { return mem_; }
     void pixels(uint8_t *out) const;
     uint32_t symbols() const;
@@ -92,6 +105,7 @@ private:
     int pin11_if_ = 0;
     int pio8_io_ = 0, pio8_out_ = 0;
     int key_break_ = 0;
+    PocketBus *bus_ = nullptr;
 
     // 1-second timer (kept from the zero core: PockEmul's G850V has none, the ROM expects it).
     int timer_ = 0;
@@ -115,6 +129,9 @@ private:
 
     void attach();
     void sync_pages();
+    void pushPins();
+    bool pinval(int pin) const;
+    int pin11vals() const;
     static uint8_t pin(z80 *z, uint8_t port);
     static void pout(z80 *z, uint8_t port, uint8_t v);
     int inport(int a);

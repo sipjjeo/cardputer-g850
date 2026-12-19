@@ -28,6 +28,8 @@
 | PC-G850V 机型核心（端口、存储体切换、键盘矩阵、11 针接口、中断） | `zero-pockemul/src/core/g850.cpp`, `g850.h` | GPL（PockEmul 项目整体许可）；整体 GPL-2.0-or-later | [matsumo/PockEmul](https://github.com/matsumo/PockEmul)（commit `898c891`）`src/machine/sharp/g850v.cpp` |
 | SED1560 LCD 控制器状态机 | `zero-pockemul/src/core/g850.cpp` | 同上 | `src/cpu/sed1560.cpp`, `sed1560.h` |
 | G850 液晶像素映射与 17 个状态符号 | `zero-pockemul/src/core/g850.cpp` | 同上 | `src/lcd/Lcdc_g850.cpp`, `Lcdc_g850.h` |
+| CE-126P 打印机/绘图仪/RMT 开关（11 针端口状态机、字符命令解析） | `zero-pockemul/src/core/periph.cpp`, `periph.h`, `ce126_font.h` | 同上 | `src/machine/sharp/Ce126.cpp`, `Ce126.h`（5×7 字体为对照 ROM 点阵与 PockEmul 字模独立整理） |
+| CE-152 磁带机（16 kHz WAV 录音/回放、PWM 脉宽编解码） | `zero-pockemul/src/core/periph.cpp`, `periph.h` | 同上 | `src/machine/sharp/ce152.cpp`, `ce152.h` |
 | Z80 CPU 内核 | `zero-pockemul/src/core/z80.c`, `z80.h` | MIT（Copyright (c) 2019 Nicolas Allemand） | [superzazu/z80](https://github.com/superzazu/z80)（取自本仓库 `zero/` 的 PAGED 版） |
 | 应用界面外壳（fbdev、主题、菜单、键盘映射）、字体、打包 | `zero-pockemul/src/main.cpp`, `src/font5x7.h`, `packaging/` | GPL-2.0-or-later（同本项目） | 复用本仓库 `zero/` 的 Cardputer Zero 外壳 |
 

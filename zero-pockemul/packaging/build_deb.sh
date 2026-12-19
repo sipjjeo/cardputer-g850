@@ -6,7 +6,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ZERO=$(CDPATH= cd -- "$HERE/.." && pwd)
 BIN="${1:-$ZERO/build/arm64/pockemul-zero}"
 PKG=pockemul-zero
-VER=0.1.0
+VER=0.2.0
 ARCH=arm64
 ROOT="$ZERO/build/debroot"
 
