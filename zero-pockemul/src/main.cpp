@@ -436,8 +436,8 @@ static const MachineDef MACHINES[] = {
      "LH5801 1.3 MHZ / BASIC", "1 LINE 26 CHAR LCD", "1500", true, pz::createPc1500Vm},
     {"pce500", "SHARP", "PC-E500", "PE500", "SC62015", "240x32", "PC-E500.ROM", "262144 B - 8 BANKS",
      "E500 / E500S / E550 SERIES", "240x32 DOT LCD", "e500", true, pz::createE500Vm},
-    {"pc1211", "SHARP", "PC-1211", "PC1211", "TINY BASIC", "156x7", "PC-1211.ROM", "BASIC SIMULATOR",
-     "TINY BASIC SIMULATOR", "24 CHAR 1 LINE LCD", "1211", false, nullptr},
+    {"pc1211", "SHARP", "PC-1211", "PC1211", "TINY BASIC", "144x7", "CHAR-1211.ROM", "15340 B - 5x7 CHAR FONT (NO CPU ROM)",
+     "TINY BASIC SIMULATOR", "24 CHAR 1 LINE LCD", "1211", true, pz::createPc1211Vm},
     {"pb1000", "CASIO", "PB-1000", "PB1000", "HD61700", "156x32", "PB-1000.ROM", "ROM0 6K + ROM1 32K",
      "CASIO PB-1000 (NOT SHARP)", "HD61700 / BASIC", "pb1000", false, nullptr},
 };
@@ -455,6 +455,7 @@ static bool romFits(const MachineDef &d, long size) {
     if (!strcmp(d.id, "x07")) return size == 0x5000 || size == 0x5001; // 20 KB ROM (+1 trailing byte in PockEmul dump)
     if (!strcmp(d.id, "pc1600")) return size == 0x4000 || size == 0x18000 || size == 0x18001; // romI-0 slot or merged 6x16 KB set
     if (!strcmp(d.id, "pce500")) return size == 0x40000; // s3.rom / s3-8.3-E500S.rom (256 KB system ROM)
+    if (!strcmp(d.id, "pc1211")) return size == 15340; // PockEmul resources/pc1211/char-1211.rom (Tiny Basic, no CPU ROM)
     return false;
 }
 static int machineIndex(const char *id) {
@@ -2499,6 +2500,45 @@ static int runSelfTest() {
             int d2 = 0;
             for (int i = 0; i < 144 * 48; i++) d2 += (before[i] != after[i]);
             check(posAtEnd > 400000 && d2 > 30, "ROM BLOAD loads tape (tape advanced + LIST changed LCD)");
+        }
+    }
+    // PC-1211 (Tiny Basic, no CPU ROM) smoke test with the optional character ROM
+    {
+        std::string dir;
+        std::string rp = g_romSlots.count("g850v") ? g_romSlots["g850v"] : std::string();
+        size_t sl = rp.find_last_of('/');
+        if (sl != std::string::npos) dir = rp.substr(0, sl + 1);
+        std::string cr = dir + "char-1211.rom";
+        FILE *f = fopen(cr.c_str(), "rb");
+        if (f) {
+            fseek(f, 0, SEEK_END); long n = ftell(f); fseek(f, 0, SEEK_SET);
+            std::vector<uint8_t> rom((size_t)n);
+            if (n > 0) { size_t got = fread(rom.data(), 1, (size_t)n, f); (void)got; }
+            fclose(f);
+            pz::Vm *v1211 = pz::createPc1211Vm();
+            check(v1211->load(rom.data(), rom.size()), "PC-1211 char ROM (15340 B) loads");
+            v1211->run((uint32_t)(v1211->clockHz() / 10));
+            std::vector<uint8_t> p1((size_t)v1211->width() * v1211->height());
+            v1211->pixels(p1.data());
+            int onBoot = 0; for (uint8_t c : p1) onBoot += c;
+            check(v1211->width() == 144 && v1211->height() == 7 && onBoot > 0, "PC-1211 boot shows '>' on 144x7 LCD");
+            using G = g850::Machine;
+            auto tap1 = [&](int gk) { v1211->key(gk, true); v1211->run((uint32_t)(v1211->clockHz() * 0.12)); v1211->key(gk, false); v1211->run((uint32_t)(v1211->clockHz() * 0.28)); };
+            const char *cmd = "PRINT 1+2";
+            for (const char *q = cmd; *q; q++) {
+                int gk = 0;
+                if (*q >= 'A' && *q <= 'Z') { static const int m[26] = {G::GK_A,G::GK_B,G::GK_C,G::GK_D,G::GK_E,G::GK_F,G::GK_G,G::GK_H,G::GK_I,G::GK_J,G::GK_K,G::GK_L,G::GK_M,G::GK_N,G::GK_O,G::GK_P,G::GK_Q,G::GK_R,G::GK_S,G::GK_T,G::GK_U,G::GK_V,G::GK_W,G::GK_X,G::GK_Y,G::GK_Z}; gk = m[*q - 'A']; }
+                else if (*q >= '0' && *q <= '9') { static const int d[10] = {G::GK_0,G::GK_1,G::GK_2,G::GK_3,G::GK_4,G::GK_5,G::GK_6,G::GK_7,G::GK_8,G::GK_9}; gk = d[*q - '0']; }
+                else if (*q == ' ') gk = G::GK_SPACE; else if (*q == '+') gk = G::GK_PLUS;
+                if (gk) tap1(gk);
+            }
+            tap1(G::GK_RETURN); v1211->run((uint32_t)(v1211->clockHz() / 5));
+            std::vector<uint8_t> p2(p1.size()); v1211->pixels(p2.data());
+            int diff1 = 0; for (size_t i = 0; i < p1.size(); i++) diff1 += (p1[i] != p2[i]);
+            check(diff1 > 10, "PC-1211 Tiny Basic PRINT 1+2 updates LCD");
+            delete v1211;
+        } else {
+            printf("[selftest] SKIP  PC-1211 char-1211.rom not found next to G850V ROM\n");
         }
     }
     printf("[selftest] %s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);

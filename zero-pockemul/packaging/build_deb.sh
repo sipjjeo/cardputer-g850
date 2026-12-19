@@ -6,7 +6,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ZERO=$(CDPATH= cd -- "$HERE/.." && pwd)
 BIN="${1:-$ZERO/build/arm64/pockemul-zero}"
 PKG=pockemul-zero
-VER=0.6.0
+VER=0.7.0
 ARCH=arm64
 ROOT="$ZERO/build/debroot"
 
@@ -40,7 +40,7 @@ Maintainer: sipjjeo <sipjjeo@users.noreply.github.com>
 Section: APPLaunch
 Priority: optional
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
-Description: PockEmul core port for M5Stack Cardputer Zero: SHARP PC-G850V + PC-1500 + PC-1600 + PC-E500 + CANON X-07, multi-machine selector (native fbdev + evdev, 320x170)
+Description: PockEmul core port for M5Stack Cardputer Zero: SHARP PC-G850V + PC-1500 + PC-1600 + PC-E500 + PC-1211 + CANON X-07, multi-machine selector (native fbdev + evdev, 320x170)
 EOF
 
 cat > "$ROOT/DEBIAN/postinst" <<'EOF'

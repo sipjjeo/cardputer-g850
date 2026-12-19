@@ -1,7 +1,7 @@
 # Other PockEmul machines — porting roadmap
 
-Status of this document: **planning note** (v0.6.0 ships PC-G850V + PC-1500 + CANON X-07 +
-SHARP PC-1600 + SHARP PC-E500; the other two screenshot models, PC-1211 and PB-1000, are
+Status of this document: **planning note** (v0.7.0 ships PC-G850V + PC-1500 + CANON X-07 +
+SHARP PC-1600 + SHARP PC-E500 + SHARP PC-1211; the remaining screenshot model, PB-1000, is
 listed in the MACHINE menu as `SOON`).
 It lists what "other models" means inside PockEmul, what each family needs, and the
 order this project intends to port them onto Cardputer Zero.
@@ -20,7 +20,8 @@ keyboard matrix re-implemented Qt-free (the way `src/core/g850.cpp` and
 | SHARP PC-1600 — **ported in v0.5.0**, `src/core/pc1600.cpp` + `lh5801.cpp` + `z80.c` (LH5803 + Z80 switchable, LH5810 I/O, dual HD61102 LCD 156×32, 6-chip ROM) | LH5803 + Z80 (switchable) + LH5810 I/O, HD61102 LCD x2 | `sharp/pc1600.cpp` 1486 lines + `cpu/lh5803`, `lh5810`, `hd61102`, `lu57813p`, `tc8576p` | partly | `PC-1600.ROM` (romI-0) + `romII-0`, `rom3b`, `romIII-3`, `romIV-6`, `rom1500` (6 × 16384 B) |
 | Canon X-07 (CX-07) — **ported in v0.4.0**, `src/core/x07.cpp` + `x07char.h` + `z80.c` (CT6834 command channel, 120×32 LCD, keyboard; serial/K7 stubbed) | Z80 (NSC800) | `cx07.cpp` 930 lines, `ct6834`, `ct6834` LCD | **yes** | X-07 ROM (`X-07.ROM` / `rom_xo7.bin`, 20480/20481 B) |
 | SHARP PC-12xx / 13xx / 14xx / 2500 | SC61860 (4-bit) | `cpu/sc61860.cpp` + ~10 machine files | no | each model ROM |
-| SHARP PC-1211 / 1245 / 1280 | SC61860 / tiny | many small files | no | each model ROM |
+| SHARP PC-1211 — **ported in v0.7.0**, `src/core/pc1211.cpp` + `pc1211_tb.cpp` + `pc1211_font.h` + `qtc.h` (Tiny Basic host interpreter, not an SC61860 CPU emulation; 144×7 dot LCD, 24 columns, sticky 2NDF shift, PRO/RUN/RESERVE/DEF modes) | none (Tiny Basic interpreter) | `sharp/pc1211.cpp` 410 + `tinybasic/tinybasic.cpp` 3110 + `Lcdc_pc1211.cpp` 270 | no | `char-1211.rom` (15340 B character ROM; no CPU ROM in PockEmul) |
+| SHARP PC-1245 / PC-1280 | SC61860 | own machine files | no | each model ROM |
 | **SHARP PC-1500 / PC-1500A (Tandy PC-2)** (ported in v0.3.0, `src/core/pc1500.cpp` + `lh5801.cpp`) | LH5801 | `cpu/lh5801.cpp` + `sharp/pc1500.cpp` 857 lines | no | PC-1500 ROM |
 | SHARP PC-E500 / E500S — **ported in v0.6.0**, `src/core/pce500.cpp` + `sc62015.h` + `sc62015_impl.inc` (SC62015 1.024 MHz, dual HD61102 LCD 240×32, 240×32 DOT LCD) | SC62015 | `cpu/sc62015.cpp` + `sharp/e500.cpp` | no | PC-E500 ROM (262144 B, PockEmul `s3.rom`) |
 | Casio PB-1000 / PB-2000C / FX-890P / FX-8000G / Z-1 | HD61700 / 80C188 | `cpu/hd61700.cpp`, `i80L188EB.cpp` | no | each model ROM |
@@ -63,18 +64,18 @@ machine once the bus abstraction is lifted out of `g850.h`.
 
 ## What a port needs (checklist)
 
-Done for v0.6.0 (PC-E500): ROM dump of the machine (user supplied, not redistributable),
-Qt-free CPU core (SC62015), LCD controller + geometry → fbdev blit, keyboard matrix →
-TCA8418 keycode layer map, `--selftest` section (boot prompt, one typed statement, one
-peripheral action), live device run (boot prompt + typed command screenshots), package
-version bump and Release notes.
+Done for v0.7.0 (PC-1211): ROM/character file check (`char-1211.rom` 15340 B), Qt-free
+Tiny Basic interpreter (`pc1211_tb.cpp`) + machine/display (`pc1211.cpp`), 144×7 LCD
+→ fbdev blit, keyboard mapping (letters/digits/punctuation, MODE, 2NDF shift, CLS,
+INSERT, arrows, DEL), `--selftest` section (char ROM load, `>` boot prompt,
+`PRINT 1+2` LCD update), live device run, package version bump and Release notes.
 
-Still open for the remaining two models (PC-1211, PB-1000):
+Still open for PB-1000:
 
-- [ ] ROM dump of the machine (user supplied, not redistributable)
-- [ ] Qt-free CPU core (TinyBasic / HD61700)
-- [ ] LCD controller + geometry → fbdev blit
-- [ ] Keyboard matrix → TCA8418 keycode layer map
-- [ ] `--selftest` section: boot prompt, one typed statement, one peripheral action
+- [ ] ROM dumps (`rom0.bin` 6144 B, `rom1.bin` 32768 B, optional `ram0/ram1/chr.bin`)
+- [ ] Qt-free CPU core (HD61700 — PockEmul `src/cpu/hd61700.cpp` 3183 lines)
+- [ ] LCD controller + geometry → fbdev blit (156×32)
+- [ ] Keyboard matrix → TCA8418 keycode layer map (`resources/keymap/pb1000.map`)
+- [ ] `--selftest` section: boot prompt, one typed statement
 - [ ] Live device run: screenshot of the boot prompt and of a typed command
 - [ ] Package version bump and Release notes
