@@ -1,0 +1,13 @@
+superzazu/z80 (MIT)
+https://github.com/superzazu/z80  master 2022-03-05
+
+Changes are marked [PokeComG850]:
+z80.h: the flags and interrupt state are plain bools instead of bit-fields (faster).
+       z80_run added.
+z80.c: when Z80_PAGED is defined, memory is read/written through a 16KB page table (z80_page /
+       z80_wpage) instead of the read_byte/write_byte callbacks, and rw/ww go through rb/wb.
+       parity() without a loop. z80_run: the z80_step loop inside this file.
+       DD/FD followed by DD/FD: the first prefix ends as a 4-cycle no-op and the next one is read as a new instruction
+       (no nested calls, so a long run of prefixes cannot use up the stack). Undefined ED xx: no-op without printing.
+z80.c, z80.h: z80_exec_one and z80_take_interrupts, the two halves of z80_step (the instruction, then the
+       interrupt taken), so that the debugger can tell a CALL's push from an interrupt's.

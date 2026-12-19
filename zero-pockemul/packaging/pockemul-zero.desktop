@@ -1,0 +1,6 @@
+[Desktop Entry]
+Name=PockEmul G850V
+Exec=bin/run-pockemul-zero
+Terminal=false
+Icon=share/images/pockemul-zero.png
+Type=Application

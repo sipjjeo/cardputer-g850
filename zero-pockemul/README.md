@@ -1,0 +1,113 @@
+# PockEmul G850V for M5Stack Cardputer Zero (pockemul-zero)
+
+`zero-pockemul/` is a native Linux aarch64 app for **M5Stack Cardputer Zero**
+(CM0 / RP3A0, 320×170 ST7789V fbdev, TCA8418 keyboard, launched from **APPLaunch**).
+It ports the **SHARP PC-G850V machine core from PockEmul** (Qt-free rewrite of the
+machine/CPU-controller/LCD layers) onto the existing Cardputer Zero emulator UI shell.
+
+This directory lives on the `pockemul-zero` branch; the ESP32 firmware and the
+`zero/` Linux app stay untouched.
+
+## What was ported from PockEmul
+
+| PockEmul source | Ported into | Notes |
+|---|---|---|
+| `src/machine/sharp/g850v.cpp` — ports, memory banking (`Mem_Mirror`), keyboard strobe matrix (`getKey`), IA/KON/1 s interrupts, 11-pin connector registers | `src/core/g850.cpp` | Re-implemented without Qt; memory is a flat 0x60000 image like PockEmul `mem[]` |
+| `src/cpu/sed1560.cpp/.h` — SED1560 LCD controller | `src/core/g850.cpp` | Command decode, write/read/RMW/End, status register, display start line, reverse/all-on/electrical control |
+| `src/lcd/Lcdc_g850.cpp` — 144×48 pixel mapping + 17 status symbols | `src/core/g850.cpp` | `computeSL` rotation, symbols in column 0x90 |
+| `resources/G850V/base.bin` layout | `src/core/g850.cpp` (`kBaseBin`) | Cold boot stub at 0x0000 → ROM bank 0 0xBFF4, same as PockEmul `Cg850v::Reset()` |
+
+Not reused: PockEmul's Qt front-end and its `cpu/z80.cpp` (tightly coupled to Qt).
+The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED build).
+
+Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 8-page menu, themes, key
+layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
+
+## Deferred from PockEmul
+
+- CE-126P printer (`Ce126.cpp`) and CE-152 WAV cassette (`ce152.cpp`) + 11-pin wiring:
+  port 0x1F currently only carries `key_break_` (no MT_IN/ACK/D_IN), 0x62 returns 0.
+- PockEmul's other calculator models (this app is PC-G850V only).
+- The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
+
+## Layout
+
+```
+zero-pockemul/
+  Makefile               builds build/native/pockemul-zero or build/arm64/pockemul-zero
+  src/main.cpp           device UI shell (adapted from zero/)
+  src/font5x7.h
+  src/core/g850.h        machine API + debug accessors
+  src/core/g850.cpp      PockEmul G850V core port
+  src/core/z80.c, z80.h  superzazu/z80 (MIT)
+  assets/pockemul-zero.png   256×256 APPLaunch icon
+  tools/devssh.py        SSH/SFTP helper (env CZ_HOST/CZ_USER/CZ_PASS)
+  packaging/             .desktop, wrapper, deb builder
+```
+
+## Build
+
+```sh
+# native x86_64 (headless verification)
+make CROSS= BUILD=build/native OUT=build/native/pockemul-zero
+
+# aarch64 cross build (e.g. with zig: pip install ziglang; ZIG=path/to/zig)
+make BUILD=build/arm64 OUT=build/arm64/pockemul-zero \
+     CC="$ZIG cc -target aarch64-linux-gnu -O2" \
+     CXX="$ZIG c++ -target aarch64-linux-gnu -O2"
+sh packaging/build_deb.sh build/arm64/pockemul-zero
+# -> build/pockemul-zero_0.1.0_arm64.deb
+```
+
+Headless checks (real ROM is required, not shipped):
+
+```sh
+./build/native/pockemul-zero --selftest --rom /path/PC-G850V.ROM
+./build/native/pockemul-zero --fb none --rom /path/PC-G850V.ROM --run-ms 600 --out frame.png
+```
+
+## Package layout (arm64 .deb)
+
+```
+/usr/share/APPLaunch/applications/pockemul-zero.desktop   Name=PockEmul G850V, Exec=bin/run-pockemul-zero
+/usr/share/APPLaunch/bin/pockemul-zero                    aarch64 ELF
+/usr/share/APPLaunch/bin/run-pockemul-zero                wrapper (LF, 755)
+/usr/share/APPLaunch/share/images/pockemul-zero.png       256×256 icon
+/usr/share/APPLaunch/share/pockemul-zero/ROM/             ROM drop-in folder (ROM not shipped)
+```
+
+`postinst` restarts `APPLaunch.service` for the session user (via `runuser`).
+
+## Install on the device
+
+```sh
+scp pockemul-zero_0.1.0_arm64.deb <user>@<device>:/tmp/
+ssh <user>@<device>
+sudo dpkg -i /tmp/pockemul-zero_0.1.0_arm64.deb
+```
+
+ROM search order: `~/.local/share/pockemul-zero/` → `/media/*/` (SD card) →
+`share/pockemul-zero/ROM/`. Config: `~/.config/pockemul-zero/pockemul-zero.conf`.
+ROM images are not included (SHARP copyright).
+
+## Controls
+
+The UI shell's key mapping is the same as `zero/`: base letters/digits, Sym symbol layer,
+Fn (F1–F12, arrows, speed/volume/theme shortcuts, KEYMAP/SYSRQ), Alt (G850 function keys
+BASIC/TEXT/CLS/2NDF/ANS/CONST/MDF/CAPS/KANA/PI …), Ctrl shortcuts (Enter menu, S screenshot,
+R reset, L ROM info, D speed, O mute, X exit). Esc tap = G850 BREAK, Esc hold 700 ms exits
+to APPLaunch. `Ctrl+Enter` opens the 8-page menu.
+
+## Verification performed (x86_64 native)
+
+- `--selftest` 48 PASS / 0 failures with a real PC-G850V ROM (360448 B, 22 banks): boot
+  prompt `MEMORY CLEAR O.K.? (Y/N)`, Y+Enter → BASIC (`RUN MODE`), menus, themes, key layers.
+- Manual emulated-key run with the PockEmul core: `MEMORY CLEAR O.K.? (Y/N)` → Y+Enter →
+  `RUN MODE`; typing `PRINT 1+2` with realistic tap timing (≈300 ms per key) echoes
+  `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
+  release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
+- aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+
+## License
+
+GPL-2.0-or-later (repository license). PockEmul attribution in `../THIRD_PARTY_NOTICES.md`.

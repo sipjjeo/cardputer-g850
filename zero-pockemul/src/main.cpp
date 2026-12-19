@@ -1,0 +1,2031 @@
+// PC-G850 emulator for M5Stack Cardputer Zero (Raspberry Pi CM0, Linux aarch64)
+// Native fbdev + evdev app following the v0.4 HTML design:
+//   320x170 1:1 pixel framebuffer, plastic panel + bevel + LCD stripes,
+//   six screen themes + three plastic finishes, complete 8-page menu system.
+//
+// Build: see Makefile. Headless check: pockemul-zero --fb none --out frame.png
+#include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <ctime>
+#include <string>
+#include <vector>
+#include <dirent.h>
+#include <fcntl.h>
+#include <signal.h>
+#include <sys/ioctl.h>
+#include <sys/select.h>
+#include <sys/time.h>
+#include <sys/mman.h>
+#include <strings.h>
+#include <termios.h>
+#include <sys/stat.h>
+#include <sys/types.h>
+#include <termios.h>
+#include <unistd.h>
+#include <linux/fb.h>
+#include <linux/input.h>
+#include <linux/kd.h>
+#include <pwd.h>
+
+#include "font5x7.h"
+#include "core/g850.h"
+
+// ------------------------------------------------------------------ base ----
+static const int W = 320, H = 170;
+typedef uint32_t RGB;
+static inline RGB rgb(int r, int g, int b) {
+    return ((uint32_t)(r & 0xFF) << 16) | ((uint32_t)(g & 0xFF) << 8) | (uint32_t)(b & 0xFF);
+}
+static inline int R(RGB c) { return (c >> 16) & 0xFF; }
+static inline int G(RGB c) { return (c >> 8) & 0xFF; }
+static inline int B(RGB c) { return c & 0xFF; }
+
+static RGB fb[W * H];
+static std::vector<RGB> bgPanel(W * H);
+
+static inline int iround(double v) { return (int)std::floor(v + 0.5); }
+static inline void px(int x, int y, RGB c) {
+    if (x >= 0 && y >= 0 && x < W && y < H) fb[y * W + x] = c;
+}
+static void fillRect(int x, int y, int w, int h, RGB c) {
+    int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+    for (int yy = y0; yy < y1; yy++) {
+        RGB *row = fb + yy * W;
+        for (int xx = x0; xx < x1; xx++) row[xx] = c;
+    }
+}
+static void frameRect(int x, int y, int w, int h, RGB c) {
+    fillRect(x, y, w, 1, c); fillRect(x, y + h - 1, w, 1, c);
+    fillRect(x, y, 1, h, c); fillRect(x + w - 1, y, 1, h, c);
+}
+static void blendRect(int x, int y, int w, int h, RGB c, int alpha) {
+    int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+    int ia = 255 - alpha;
+    for (int yy = y0; yy < y1; yy++) {
+        RGB *row = fb + yy * W;
+        for (int xx = x0; xx < x1; xx++) {
+            RGB d = row[xx];
+            row[xx] = rgb((R(d) * ia + R(c) * alpha) / 255, (G(d) * ia + G(c) * alpha) / 255,
+                          (B(d) * ia + B(c) * alpha) / 255);
+        }
+    }
+}
+static void darkenRect(int x, int y, int w, int h, int keep256) {
+    int x0 = std::max(0, x), y0 = std::max(0, y), x1 = std::min(W, x + w), y1 = std::min(H, y + h);
+    for (int yy = y0; yy < y1; yy++) {
+        RGB *row = fb + yy * W;
+        for (int xx = x0; xx < x1; xx++) {
+            RGB d = row[xx];
+            row[xx] = rgb((R(d) * keep256) >> 8, (G(d) * keep256) >> 8, (B(d) * keep256) >> 8);
+        }
+    }
+}
+
+// ----------------------------------------------------------------- font ----
+static void drawGlyph(char ch, int x, int y, RGB c, int scale) {
+    unsigned char u = (unsigned char)ch;
+    if (u < 0x20 || u > 0x7E) u = '?';
+    if (u >= 'a' && u <= 'z') u -= 0x20;
+    const uint8_t *g = FONT5X7[u - 0x20];
+    for (int r = 0; r < 7; r++) {
+        uint8_t row = g[r];
+        if (!row) continue;
+        for (int cc = 0; cc < 5; cc++) {
+            if (row & (1 << (4 - cc))) fillRect(x + cc * scale, y + r * scale, scale, scale, c);
+        }
+    }
+}
+static int textW(const char *s, int scale = 1) {
+    int n = (int)strlen(s);
+    return n <= 0 ? 0 : (n * 6 - 1) * scale;
+}
+static void drawText(const char *s, int x, int y, RGB c, int scale = 1) {
+    int cx = x;
+    for (const char *p = s; *p; p++) {
+        if (*p != ' ') drawGlyph(*p, cx, y, c, scale);
+        cx += 6 * scale;
+    }
+}
+static int drawRight(const char *s, int rightX, int y, RGB c, int scale = 1) {
+    int w = textW(s, scale);
+    drawText(s, rightX - w, y, c, scale);
+    return rightX - w;
+}
+
+// ----------------------------------------------------------------- data ----
+struct Theme {
+    const char *name;
+    RGB accent, lcdBg, lcdFg, dim, chipBg, swatch;
+};
+static const Theme THEMES[6] = {
+    {"PHOSPHOR", 0x39ff14, 0x0a1a0d, 0x8bff9a, 0x3f7a4a, 0x0f2a16, 0x39ff14},
+    {"AMBER",    0xffb000, 0x1a1206, 0xffc44d, 0x8a5f17, 0x2a1c06, 0xffb000},
+    {"ICE",      0x4dd7ff, 0x06141b, 0x9fe9ff, 0x2b6f85, 0x06202a, 0x4dd7ff},
+    {"VIOLET",   0xb388ff, 0x120a1f, 0xd5b8ff, 0x5f4691, 0x1d1233, 0xb388ff},
+    {"CRIMSON",  0xff4d6d, 0x1c070b, 0xff9aae, 0x8a3445, 0x2c0c14, 0xff4d6d},
+    {"MONO",     0x9aa88f, 0xc7cbb8, 0x1c2416, 0x6b7565, 0x22271f, 0xc7cbb8},
+};
+static const int THEME_COUNT = 6;
+
+struct Plastic {
+    const char *name;
+    int base[3];
+    RGB light, dark, ink, swatch;
+    int amp;
+};
+static const Plastic PLASTICS[3] = {
+    {"GRAPHITE", {52, 56, 63}, 0x565d68, 0x22252a, 0xe8eef4, 0x34383f, 7},
+    {"BEIGE",    {205, 196, 174}, 0xe4dcc9, 0x8c8270, 0x2b2720, 0xcdc4ae, 8},
+    {"SMOKE",    {26, 29, 33}, 0x3a4048, 0x0b0d10, 0xdbe5ee, 0x1a1d21, 4},
+};
+static const int PLASTIC_COUNT = 3;
+
+static const RGB UI_TEXT = 0xcfd9e3;
+static const RGB UI_DIM = 0x7e93a6;
+static const RGB DARK_TEXT = 0x04070a;
+static const RGB PANEL_BG = 0x080c10;
+static const RGB BTN_BG = 0x131c26;
+static const RGB DIALOG_BG = 0x0b1016;
+
+static const double SPEEDS[5] = {1.0, 1.5, 2.0, 3.0, 5.0};
+static const char *SPEED_LABELS[5] = {"1.00X  AUTHENTIC", "1.50X  FAST", "2.00X  RECOMMENDED", "3.00X  FAST+", "5.00X  TURBO"};
+static const char *SPEED_VALUE[5] = {"1.00X", "1.50X", "2.00X", "3.00X", "5.00X"};
+static const char *SCALE_LABELS[3] = {"FIT 2X", "WIDE 2.22X", "1X"};
+static const char *SCALE_GEOM[3] = {"FIT2X (16,37) 288X96", "WIDE (0,31) 320X107", "1X (88,61) 144X48"};
+
+static const char *ROOT_ITEMS[8] = {"ROM FILE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "SYSTEM", "ABOUT"};
+static const char *ROOT_DETAIL[8][8] = {
+    {"SELECT ROM IMAGE", "SCAN DIRS:", " ~/.local/share/pockemul-zero", " /media/*/ (SD CARD)", " SHARE/pockemul-zero/ROM", "CHECK 16KB ALIGNED", "SIZE 0x4000..0x60000", nullptr},
+    {"LCD THEME + PLASTIC", "6 SCREEN THEMES", "3 PLASTIC FINISHES", "LIVE PREVIEW", "ENTER TO OPEN", nullptr, nullptr, nullptr},
+    {"LCD SCALE", " FIT 2X / WIDE / 1X", "LCD STRIPES  ON/OFF", "GRID 10PX (DEBUG)", nullptr, nullptr, nullptr, nullptr},
+    {"LAYER CHEATSHEET", "BASE SYM FN ALT CTRL", "L/R SWITCH TAB", "READ ONLY", nullptr, nullptr, nullptr, nullptr},
+    {"Z80 SPEED", "1.00X 1.50X 2.00X", "3.00X 5.00X TURBO", "PAUSE TOGGLE", nullptr, nullptr, nullptr, nullptr},
+    {"MUTE / VOLUME", "BEEP SOUND", "ALSA OUT (M4)", nullptr, nullptr, nullptr, nullptr, nullptr},
+    {"SOFT RESET", "RELEASE KEY LOCKS", "SAVE CONFIG", "EXIT TO APPLAUNCH", nullptr, nullptr, nullptr, nullptr},
+    {"VERSION / ROM / HOST", "FPS / BATTERY", "LICENSE", nullptr, nullptr, nullptr, nullptr, nullptr},
+};
+
+static const char *KEYMAP_TABS[5] = {"BASE", "SYM", "FN", "ALT", "CTRL"};
+static const char *KEYMAP_TEXT[5][8] = {
+    {"A-Z 0-9 SPACE ENTER BKSP TAB ESC", "SHIFT: HOLD / TAP ONE-SHOT / 2X LOCK", "ESC TAP = BREAK   ESC HOLD 700MS = EXIT",
+     "CTRL+ENTER = MENU   CTRL+CYCLE = SCALE", nullptr, nullptr, nullptr, nullptr},
+    {"SYM+1..0 = ! @ # $ % ^ & * ( )", "SYM+Q..P = ~ ` _ - + = [ ] { }", "SYM+A S D G H J K L = ; : ' \" < > \\ |",
+     "SYM+V B N M = , . / ?   (` = n/a)", "KERNEL MAPS SYM TO SYMBOLS AUTOMATICALLY", nullptr, nullptr, nullptr},
+    {"FN+F/X/Z/C = UP/DOWN/LEFT/RIGHT", "FN+1..0 = SIN COS TAN LN LOG SQR SQU HAT FE RCP",
+     "FN+O = KANA  FN+P = PI  FN+B = INSERT", "FN+BKSP = DEL  FN+K = CLS  FN+N = BREAK",
+     "FN+Q PAUSE  FN+W/E THEME -/+  FN+H KEYMAP", "FN+A/S/D MUTE VOL- VOL+  FN+J SHOT",
+     "FN+L/M = SPEED -/+  FN+U/I = VOL -/+", nullptr},
+    {"ALT+Q BASIC  W TEXT  E CLS  R 2NDF", "ALT+T ANS  Y CONST  U MDF  I CAPS", "ALT+M MPLUS  C RCM  D DEG  N NPR",
+     "ALT+S INSERT  A ASTER  Z OFF(2X)", "ALT+O KANA  ALT+P PI (ALIAS)", nullptr, nullptr, nullptr},
+    {"CTRL+ENT MENU  SPACE SCALE  T THEME", "CTRL+H HELP  P PAUSE  S SHOT  R RESET", "CTRL+L ROM  D SPEED  O MUTE",
+     "CTRL+Z RELEASE LOCKS  X QUIT", "ESC = BACK", nullptr, nullptr, nullptr},
+};
+
+static const char *LEGENDS[5] = {
+    "FN SCI | ALT MODE | CTRL SYS | SYM PUNCT",
+    "SYM+1..0 ! @ # $ % ^ & * ( )  Q~ _ - +",
+    "FN: 1-0 SCI | F/X/Z/C ARROWS | K=CLS | B=INS",
+    "ALT: Q BASIC W TEXT E CLS R 2NDF T ANS Y CONST",
+    "CTRL: ENT MENU SPC SCL T THEME P PAUSE S SHOT",
+};
+static const char *MENU_LEGEND_LIST = "UP/DOWN MOVE  L/R CHANGE  OK ENTER  ESC BACK";
+static const char *MENU_LEGEND_KEYMAP = "L/R SWITCH TAB  ESC BACK";
+static const char *MENU_LEGEND_QUIT = "L/R CHOOSE  OK CONFIRM  ESC CANCEL";
+static const char *MENU_LEGEND_ABOUT = "ESC BACK";
+
+enum Page { P_ROOT = 0, P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_SYSTEM, P_ABOUT, P_QUIT };
+static const int ROOT_PAGES[8] = {P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_SYSTEM, P_ABOUT};
+
+// ----------------------------------------------------------------- state ----
+struct RomEntry {
+    std::string name, path;
+    long size = 0;
+    int banks = 0;
+    uint32_t fileHash = 0;
+    bool valid = false;
+};
+static std::vector<RomEntry> roms;
+static int romIdx = -1; // loaded ROM (index into roms, or -1 when loaded via --rom)
+
+struct MenuState {
+    bool open = false;
+    int page = P_ROOT;
+    int sel = 0;
+    int tab = 0;
+    int quitSel = 0;
+};
+struct State {
+    int theme = 0;
+    int plastic = 0;
+    int scale = 0; // 0 FIT2, 1 WIDE, 2 1X
+    bool grid = false;
+    bool stripes = true;
+    int speedIdx = 2;
+    bool paused = false;
+    bool muted = false;
+    int volume = 6;
+    bool beep = true;
+    MenuState menu;
+    char toastMsg[48] = {0};
+    long long toastUntil = 0;
+    std::string layerNote = "none";
+    long long layerUntil = 0;
+    double fps = 0;
+    int escProgress = -1;
+};
+static State st;
+
+static long long nowMs() {
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (long long)ts.tv_sec * 1000 + ts.tv_nsec / 1000000;
+}
+static void toast(const char *fmt, ...) {
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(st.toastMsg, sizeof st.toastMsg, fmt, ap);
+    va_end(ap);
+    st.toastUntil = nowMs() + 1200;
+}
+
+// ----------------------------------------------------------------- config ----
+static std::string g_confPath;
+static std::string g_dataDir;
+static std::string g_romPathArg;
+static std::string g_evdevArg;
+static std::string g_fbArg = "auto";
+static std::string g_outArg;
+static bool g_headless = false;
+static int g_runMs = 0;
+static int g_menuArg = -1, g_selArg = -1, g_tabArg = -1, g_quitArg = -1;
+static bool g_noRom = false;
+static bool g_selftest = false;
+static int g_themeArg = -1, g_plasticArg = -1, g_scaleArg = -1, g_stripesArg = -1, g_gridArg = -1, g_speedArg = -1;
+
+static std::string homeDir() {
+    const char *h = getenv("HOME");
+    if (h && *h) return h;
+    struct passwd *pw = getpwuid(getuid());
+    if (pw && pw->pw_dir) return pw->pw_dir;
+    return "/tmp";
+}
+
+static void saveConfig() {
+    if (g_confPath.empty()) return;
+    std::string tmp = g_confPath + ".tmp";
+    FILE *f = fopen(tmp.c_str(), "w");
+    if (!f) return;
+    fprintf(f, "theme=%d\nplastic=%d\nscale=%d\nstripes=%d\ngrid=%d\nspeed=%d\n", st.theme, st.plastic, st.scale,
+            st.stripes ? 1 : 0, st.grid ? 1 : 0, st.speedIdx);
+    fprintf(f, "mute=%d\nvolume=%d\nbeep=%d\n", st.muted ? 1 : 0, st.volume, st.beep ? 1 : 0);
+    if (romIdx >= 0 && romIdx < (int)roms.size()) fprintf(f, "rom_path=%s\n", roms[romIdx].path.c_str());
+    else if (!g_romPathArg.empty()) fprintf(f, "rom_path=%s\n", g_romPathArg.c_str());
+    fclose(f);
+    rename(tmp.c_str(), g_confPath.c_str());
+}
+static void loadConfig() {
+    if (g_confPath.empty()) return;
+    FILE *f = fopen(g_confPath.c_str(), "r");
+    if (!f) return;
+    char line[512];
+    while (fgets(line, sizeof line, f)) {
+        char *nl = strchr(line, '\n');
+        if (nl) *nl = 0;
+        char *eq = strchr(line, '=');
+        if (!eq) continue;
+        *eq = 0;
+        const char *k = line, *v = eq + 1;
+        if (!strcmp(k, "theme")) st.theme = atoi(v);
+        else if (!strcmp(k, "plastic")) st.plastic = atoi(v);
+        else if (!strcmp(k, "scale")) st.scale = atoi(v);
+        else if (!strcmp(k, "stripes")) st.stripes = atoi(v) != 0;
+        else if (!strcmp(k, "grid")) st.grid = atoi(v) != 0;
+        else if (!strcmp(k, "speed")) st.speedIdx = atoi(v);
+        else if (!strcmp(k, "mute")) st.muted = atoi(v) != 0;
+        else if (!strcmp(k, "volume")) st.volume = atoi(v);
+        else if (!strcmp(k, "beep")) st.beep = atoi(v) != 0;
+        else if (!strcmp(k, "rom_path")) g_romPathArg = v;
+    }
+    fclose(f);
+    st.theme = ((st.theme % THEME_COUNT) + THEME_COUNT) % THEME_COUNT;
+    st.plastic = ((st.plastic % PLASTIC_COUNT) + PLASTIC_COUNT) % PLASTIC_COUNT;
+    st.scale = std::min(2, std::max(0, st.scale));
+    st.speedIdx = std::min(4, std::max(0, st.speedIdx));
+    st.volume = std::min(10, std::max(0, st.volume));
+}
+
+// ----------------------------------------------------------------- machine ----
+static g850::Machine machine;
+static bool machineReady = false;
+static char loadedRomName[64] = "";
+static long loadedRomSize = 0;
+static int loadedRomBanks = 0;
+static uint32_t loadedRomHash = 0;
+static uint8_t lcdDots[g850::Machine::Width * g850::Machine::MaxHeight];
+
+static int validRomSize(long sz) {
+    if (sz < 0x4000 || sz > 0x60000) return -1;
+    long off = (sz % 0x4000 == 64) ? 64 : 0;
+    if (off == 0 && sz % 0x4000 != 0) return -1;
+    long banks = (sz - off) / 0x4000;
+    if (banks < 1 || banks > 64) return -1;
+    return (int)banks;
+}
+static uint32_t fnv1a32(const uint8_t *p, size_t n, uint32_t h = 2166136261u) {
+    for (size_t i = 0; i < n; i++) h = (h ^ p[i]) * 16777619u;
+    return h;
+}
+static bool readWholeFile(const std::string &path, std::vector<uint8_t> &out) {
+    FILE *f = fopen(path.c_str(), "rb");
+    if (!f) return false;
+    fseek(f, 0, SEEK_END);
+    long sz = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (sz <= 0 || sz > 4 * 1024 * 1024) { fclose(f); return false; }
+    out.resize((size_t)sz);
+    size_t got = fread(out.data(), 1, out.size(), f);
+    fclose(f);
+    return got == out.size();
+}
+static int loadRomFile(const std::string &path) {
+    std::vector<uint8_t> buf;
+    if (!readWholeFile(path, buf)) return -1;
+    int banks = validRomSize((long)buf.size());
+    if (banks < 0) return -1;
+    if (!machine.init(g850::Kind::G850, buf.data(), buf.size())) return -1;
+    machine.boot();
+    machineReady = true;
+    loadedRomSize = (long)buf.size();
+    loadedRomBanks = machine.rom_banks();
+    loadedRomHash = machine.rom_hash();
+    const char *base = strrchr(path.c_str(), '/');
+    base = base ? base + 1 : path.c_str();
+    snprintf(loadedRomName, sizeof loadedRomName, "%s", base);
+    return 0;
+}
+
+static bool endsWithRom(const char *name) {
+    size_t n = strlen(name);
+    if (n < 5) return false;
+    const char *e = name + n - 4;
+    return strcasecmp(e, ".rom") == 0;
+}
+static void addRomCandidate(const std::string &path) {
+    struct stat sb;
+    if (stat(path.c_str(), &sb) != 0 || !S_ISREG(sb.st_mode)) return;
+    for (auto &r : roms) if (r.path == path) return;
+    RomEntry e;
+    e.path = path;
+    const char *base = strrchr(path.c_str(), '/');
+    e.name = base ? base + 1 : path.c_str();
+    e.size = (long)sb.st_size;
+    int banks = validRomSize(e.size);
+    e.valid = banks > 0;
+    e.banks = banks > 0 ? banks : 0;
+    if (e.valid) {
+        printf("[rom] found %s (%ld bytes, %d banks)\n", path.c_str(), e.size, e.banks);
+    }
+    roms.push_back(e);
+}
+static void scanRomDir(const std::string &dir, int depth) {
+    DIR *d = opendir(dir.c_str());
+    if (!d) return;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (de->d_name[0] == '.') continue;
+        std::string p = dir + "/" + de->d_name;
+        struct stat sb;
+        if (stat(p.c_str(), &sb) != 0) continue;
+        if (S_ISREG(sb.st_mode)) {
+            if (endsWithRom(de->d_name)) addRomCandidate(p);
+        } else if (S_ISDIR(sb.st_mode) && depth > 0) {
+            scanRomDir(p, depth - 1);
+        }
+    }
+    closedir(d);
+}
+static void scanRoms(bool verbose) {
+    roms.clear();
+    scanRomDir(homeDir() + "/.local/share/pockemul-zero", 1);
+    DIR *md = opendir("/media");
+    if (md) {
+        struct dirent *de;
+        while ((de = readdir(md))) {
+            if (de->d_name[0] == '.') continue;
+            std::string p = std::string("/media/") + de->d_name;
+            struct stat sb;
+            if (stat(p.c_str(), &sb) == 0 && S_ISDIR(sb.st_mode)) scanRomDir(p, 2);
+        }
+        closedir(md);
+    }
+    if (!g_dataDir.empty()) scanRomDir(g_dataDir + "/ROM", 1);
+    // keep only valid ROMs in the list
+    roms.erase(std::remove_if(roms.begin(), roms.end(), [](const RomEntry &e) { return !e.valid; }), roms.end());
+    // hash identical to Machine::rom_hash(): FNV-1a over (base64 + ROM). For a headerless
+    // ROM the core prepends its built-in default base, so replicate that here for the list.
+    static const uint8_t kDefaultBase[64] = {
+        0xc3, 0xf4, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0xc9, 0x03, 0xbd, 0x00, 0x00, 0x00, 0x00, 0x00, 0xc9, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    };
+    for (auto &r : roms) {
+        FILE *f = fopen(r.path.c_str(), "rb");
+        if (!f) continue;
+        uint32_t h = 2166136261u;
+        if (r.size % 0x4000 != 64) h = fnv1a32(kDefaultBase, 64, h);
+        uint8_t chunk[8192];
+        size_t n;
+        while ((n = fread(chunk, 1, sizeof chunk, f)) > 0) h = fnv1a32(chunk, n, h);
+        fclose(f);
+        r.fileHash = h;
+    }
+    if (verbose) printf("[rom] scan: %zu valid ROM(s)\n", roms.size());
+}
+
+// ----------------------------------------------------------------- background ----
+static inline int clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
+static void rebuildBackground() {
+    const Plastic &P = PLASTICS[st.plastic];
+    uint32_t s = 0x5EED1234u;
+    for (int i = 0; i < W * H; i++) {
+        s = s * 1664525u + 1013904223u;
+        double n = (((double)(s >> 24) / 255.0) - 0.5) * 2.0 * P.amp;
+        int r = clamp8(iround(P.base[0] + n)), g = clamp8(iround(P.base[1] + n)), b = clamp8(iround(P.base[2] + n));
+        bgPanel[i] = rgb(r, g, b);
+    }
+    auto bpx = [&](int x, int y, RGB c) {
+        if (x >= 0 && y >= 0 && x < W && y < H) bgPanel[y * W + x] = c;
+    };
+    auto bfill = [&](int x, int y, int w, int h, RGB c) {
+        for (int yy = std::max(0, y); yy < std::min(H, y + h); yy++)
+            for (int xx = std::max(0, x); xx < std::min(W, x + w); xx++) bgPanel[yy * W + xx] = c;
+    };
+    for (int x = 0; x < W; x++) { bpx(x, 0, P.light); bpx(x, H - 1, P.dark); }
+    for (int y = 0; y < H; y++) { bpx(0, y, P.light); bpx(W - 1, y, P.dark); }
+    bfill(0, 21, W, 1, P.dark);
+    bfill(0, 22, W, 1, P.light);
+    bfill(0, 147, W, 1, P.dark);
+    bfill(0, 148, W, 1, P.light);
+
+    int lx, ly, lw, lh;
+    if (st.scale == 0) { lx = 16; ly = 37; lw = 288; lh = 96; }
+    else if (st.scale == 1) { lx = 0; ly = 31; lw = 320; lh = 107; }
+    else { lx = 88; ly = 61; lw = 144; lh = 48; }
+    bfill(lx - 4, ly - 4, lw + 8, 2, P.light);
+    bfill(lx - 4, ly - 4, 2, lh + 8, P.light);
+    bfill(lx - 4, ly + lh + 2, lw + 8, 2, P.dark);
+    bfill(lx + lw + 2, ly - 4, 2, lh + 8, P.dark);
+    bfill(lx - 2, ly - 2, lw + 4, 2, 0x0a0c0e);
+    bfill(lx - 2, ly - 2, 2, lh + 4, 0x0a0c0e);
+    bfill(lx - 2, ly + lh, lw + 4, 2, P.light);
+    bfill(lx + lw, ly - 2, 2, lh + 4, P.light);
+    if (st.scale != 1) {
+        int bx0 = lx - 2, by0 = ly - 2, bx1 = lx + lw + 1, by1 = ly + lh + 1;
+        int ax0 = bx0 - 6, ay0 = by0 - 6, ax1 = bx1 + 6, ay1 = by1 + 6;
+        bfill(ax0, ay0, 8, 1, P.light); bfill(ax0, ay0, 1, 8, P.light);
+        bfill(ax1 - 7, ay0, 8, 1, P.light); bfill(ax1, ay0, 1, 8, P.light);
+        bfill(ax0, ay1, 8, 1, P.light); bfill(ax0, ay1 - 7, 1, 8, P.light);
+        bfill(ax1 - 7, ay1, 8, 1, P.light); bfill(ax1, ay1 - 7, 1, 8, P.light);
+    }
+}
+
+struct Geo { int lx, ly, lw, lh; };
+static Geo currentGeo() {
+    if (st.scale == 0) return {16, 37, 288, 96};
+    if (st.scale == 1) return {0, 31, 320, 107};
+    return {88, 61, 144, 48};
+}
+
+// ----------------------------------------------------------------- menu logic ----
+static int curLayer() {
+    extern bool g_ctrlDown, g_altDown, g_symDown;
+    if (g_ctrlDown) return 4;
+    if (g_altDown) return 3;
+    if (g_symDown) return 1;
+    if (st.layerNote == "fn" && nowMs() < st.layerUntil) return 2;
+    return 0;
+}
+static void layerNote(const char *name, long long ms = 350) {
+    st.layerNote = name;
+    st.layerUntil = nowMs() + ms;
+}
+
+static void setTheme(int idx) {
+    idx = ((idx % THEME_COUNT) + THEME_COUNT) % THEME_COUNT;
+    st.theme = idx;
+    toast("THEME: %s", THEMES[idx].name);
+}
+static void nextTheme(int delta) { setTheme(st.theme + delta); }
+static void setPlastic(int idx) {
+    idx = ((idx % PLASTIC_COUNT) + PLASTIC_COUNT) % PLASTIC_COUNT;
+    if (idx != st.plastic) {
+        st.plastic = idx;
+        rebuildBackground();
+    }
+}
+static void cycleScale(int delta) {
+    st.scale = ((st.scale + delta) % 3 + 3) % 3;
+    rebuildBackground();
+    toast("SCALE: %s", SCALE_LABELS[st.scale]);
+}
+static void togglePause() {
+    st.paused = !st.paused;
+    toast(st.paused ? "PAUSED" : "RESUMED");
+}
+static void toggleMute() {
+    st.muted = !st.muted;
+    toast("MUTE: %s", st.muted ? "ON" : "OFF");
+}
+static void changeVolume(int delta) {
+    st.volume = std::min(10, std::max(0, st.volume + delta));
+    toast("VOLUME: %d/10", st.volume);
+}
+static void speedSet(int idx) {
+    st.speedIdx = ((idx % 5) + 5) % 5;
+    toast("SPEED: %s", SPEED_VALUE[st.speedIdx]);
+}
+
+static void openMenu(int page = P_ROOT) {
+    st.menu.open = true;
+    st.menu.page = page;
+    st.menu.sel = 0;
+    st.menu.tab = 0;
+    st.menu.quitSel = 0;
+    if (page == P_ROM) {
+        scanRoms(true);
+        st.menu.sel = 0;
+    } else if (page == P_THEME) {
+        st.menu.sel = st.theme;
+    } else if (page == P_SPEED) {
+        st.menu.sel = st.speedIdx;
+    }
+    if (machineReady) machine.release_keys();
+}
+static void closeMenu() {
+    st.menu.open = false;
+    if (machineReady) machine.release_keys();
+}
+static void menuEsc() {
+    if (!st.menu.open) return;
+    if (st.menu.page == P_ROOT) { closeMenu(); return; }
+    if (st.menu.page == P_QUIT) { st.menu.page = P_SYSTEM; st.menu.sel = 3; return; }
+    st.menu.page = P_ROOT;
+    st.menu.sel = 0;
+}
+static void applyThemeSel() {
+    int sel = st.menu.sel;
+    if (sel < 6) {
+        if (st.theme != sel) { st.theme = sel; toast("THEME: %s", THEMES[sel].name); }
+    } else {
+        int pi = sel - 6;
+        if (st.plastic != pi) { st.plastic = pi; rebuildBackground(); toast("FINISH: %s", PLASTICS[pi].name); }
+    }
+}
+static void cycleThemeInGroup(int delta) {
+    if (st.menu.sel < 6) {
+        st.theme = ((st.theme + delta) % THEME_COUNT + THEME_COUNT) % THEME_COUNT;
+        st.menu.sel = st.theme;
+        toast("THEME: %s", THEMES[st.theme].name);
+    } else {
+        st.plastic = ((st.plastic + delta) % PLASTIC_COUNT + PLASTIC_COUNT) % PLASTIC_COUNT;
+        st.menu.sel = 6 + st.plastic;
+        rebuildBackground();
+        toast("FINISH: %s", PLASTICS[st.plastic].name);
+    }
+}
+static void displayToggle(int delta) {
+    if (st.menu.sel == 0) {
+        st.scale = ((st.scale + delta) % 3 + 3) % 3;
+        rebuildBackground();
+        toast("SCALE: %s", SCALE_LABELS[st.scale]);
+    } else if (st.menu.sel == 1) {
+        st.stripes = !st.stripes;
+        toast("STRIPES: %s", st.stripes ? "ON" : "OFF");
+    } else {
+        st.grid = !st.grid;
+        toast("GRID 10PX: %s", st.grid ? "ON" : "OFF");
+    }
+}
+static void audioAction(int delta) {
+    if (st.menu.sel == 0) {
+        st.muted = !st.muted;
+        toast("MUTE: %s", st.muted ? "ON" : "OFF");
+    } else if (st.menu.sel == 1) {
+        st.volume = std::min(10, std::max(0, st.volume + delta));
+        toast("VOLUME: %d/10", st.volume);
+    } else {
+        st.beep = !st.beep;
+        toast("BEEP: %s", st.beep ? "ON" : "OFF");
+    }
+}
+static void screenshotAndToast(); // fwd
+static void doSoftReset() {
+    if (!machineReady) { toast("NO ROM"); return; }
+    machine.release_keys();
+    machine.boot();
+    toast("SOFT RESET");
+}
+static void releaseAllKeys();
+static void systemAction() {
+    switch (st.menu.sel) {
+    case 0: doSoftReset(); break;
+    case 1: releaseAllKeys(); toast("KEY LOCKS RELEASED"); break;
+    case 2: saveConfig(); toast("CONFIG SAVED"); break;
+    default: st.menu.page = P_QUIT; st.menu.quitSel = 0; break;
+    }
+}
+static void enterRootItem() {
+    int p = ROOT_PAGES[st.menu.sel];
+    st.menu.page = p;
+    st.menu.tab = 0;
+    if (p == P_ROM) {
+        scanRoms(true);
+        st.menu.sel = 0;
+        if (romIdx >= 0 && romIdx < (int)roms.size()) st.menu.sel = romIdx;
+    } else if (p == P_THEME) {
+        st.menu.sel = st.theme;
+    } else if (p == P_SPEED) {
+        st.menu.sel = st.speedIdx;
+    } else {
+        st.menu.sel = 0;
+    }
+}
+static bool g_running = true;
+
+static int listSizeForPage(int page) {
+    switch (page) {
+    case P_ROOT: return 8;
+    case P_ROM: return (int)roms.size();
+    case P_THEME: return 9;
+    case P_DISPLAY: return 3;
+    case P_SPEED: return 6;
+    case P_AUDIO: return 3;
+    case P_SYSTEM: return 4;
+    default: return 1;
+    }
+}
+static void menuMove(int dir) { // 0 up, 1 down, 2 left, 3 right
+    if (!st.menu.open) return;
+    auto &M = st.menu;
+    int p = M.page;
+    if (p == P_QUIT) {
+        if (dir <= 1 || dir >= 2) M.quitSel = 1 - M.quitSel;
+        return;
+    }
+    int n = listSizeForPage(p);
+    if (dir == 0 && n > 0) { M.sel = (M.sel - 1 + n) % n; if (p == P_THEME) applyThemeSel(); }
+    else if (dir == 1 && n > 0) { M.sel = (M.sel + 1) % n; if (p == P_THEME) applyThemeSel(); }
+    else if (dir == 2) {
+        if (p == P_THEME) cycleThemeInGroup(-1);
+        else if (p == P_DISPLAY) displayToggle(-1);
+        else if (p == P_KEYMAP) M.tab = (M.tab + 4) % 5;
+        else if (p == P_SPEED) speedSet(st.speedIdx - 1);
+        else if (p == P_AUDIO) audioAction(-1);
+    } else if (dir == 3) {
+        if (p == P_THEME) cycleThemeInGroup(1);
+        else if (p == P_DISPLAY) displayToggle(1);
+        else if (p == P_KEYMAP) M.tab = (M.tab + 1) % 5;
+        else if (p == P_SPEED) speedSet(st.speedIdx + 1);
+        else if (p == P_AUDIO) audioAction(1);
+    }
+}
+static void menuEnter() {
+    if (!st.menu.open) return;
+    auto &M = st.menu;
+    switch (M.page) {
+    case P_ROOT: enterRootItem(); break;
+    case P_ROM:
+        if (M.sel >= 0 && M.sel < (int)roms.size()) {
+            int rc = loadRomFile(roms[M.sel].path);
+            if (rc == 0) {
+                romIdx = M.sel;
+                toast("ROM LOADED: %.24s", roms[M.sel].name.c_str());
+            } else {
+                toast("ROM LOAD FAILED");
+            }
+        } else toast("NO ROM SELECTED");
+        break;
+    case P_THEME: applyThemeSel(); break;
+    case P_DISPLAY: displayToggle(1); break;
+    case P_SPEED:
+        if (M.sel < 5) speedSet(M.sel);
+        else togglePause();
+        break;
+    case P_AUDIO: audioAction(1); break;
+    case P_SYSTEM: systemAction(); break;
+    case P_QUIT:
+        if (M.quitSel == 1) { closeMenu(); g_running = false; }
+        else { M.page = P_SYSTEM; M.sel = 3; }
+        break;
+    default: break;
+    }
+}
+static void menuKey(int code) {
+    if (code == KEY_UP) menuMove(0);
+    else if (code == KEY_DOWN) menuMove(1);
+    else if (code == KEY_LEFT) menuMove(2);
+    else if (code == KEY_RIGHT) menuMove(3);
+    else if (code == KEY_ENTER || code == KEY_KPENTER) menuEnter();
+    else if (code == KEY_ESC) menuEsc();
+}
+
+// ----------------------------------------------------------------- rendering ----
+static int batteryPercent() {
+    static long long lastCheck = -100000;
+    static int pct = -1;
+    long long now = nowMs();
+    if (now - lastCheck < 5000) return pct;
+    lastCheck = now;
+    pct = -1;
+    DIR *d = opendir("/sys/class/power_supply");
+    if (d) {
+        struct dirent *de;
+        while ((de = readdir(d))) {
+            if (de->d_name[0] == '.') continue;
+            std::string p = std::string("/sys/class/power_supply/") + de->d_name + "/capacity";
+            FILE *f = fopen(p.c_str(), "r");
+            if (f) {
+                int v = -1;
+                if (fscanf(f, "%d", &v) == 1 && v >= 0 && v <= 100) { pct = v; fclose(f); break; }
+                fclose(f);
+            }
+        }
+        closedir(d);
+    }
+    return pct;
+}
+
+static void drawMenuOverlay() {
+    const Theme &T = THEMES[st.theme];
+    auto &M = st.menu;
+    blendRect(0, 23, 320, 124, rgb(5, 8, 11), 209);
+
+    if (M.page == P_QUIT) {
+        fillRect(50, 50, 220, 70, DIALOG_BG);
+        frameRect(50, 50, 220, 70, T.accent);
+        drawText("EXIT TO APPLAUNCH?", 64, 62, T.accent, 1);
+        int bx[2] = {66, 178}, bw = 76, by = 88, bh = 18;
+        for (int i = 0; i < 2; i++) {
+            bool on = (M.quitSel == i);
+            fillRect(bx[i], by, bw, bh, on ? T.accent : BTN_BG);
+            frameRect(bx[i], by, bw, bh, on ? T.accent : T.dim);
+            const char *lbl = i == 0 ? "NO" : "YES";
+            drawText(lbl, bx[i] + iround((bw - textW(lbl, 1)) / 2.0), by + 6, on ? DARK_TEXT : UI_TEXT, 1);
+        }
+        return;
+    }
+
+    fillRect(6, 26, 308, 118, PANEL_BG);
+    frameRect(6, 26, 308, 118, T.dim);
+
+    if (M.page == P_ROOT) {
+        for (int k = 0; k < 8; k++) {
+            int iy = 32 + k * 13;
+            if (k == M.sel) {
+                fillRect(10, iy - 2, 110, 11, T.accent);
+                drawText(ROOT_ITEMS[k], 14, iy, DARK_TEXT, 1);
+            } else {
+                drawText(ROOT_ITEMS[k], 14, iy, UI_TEXT, 1);
+            }
+        }
+        fillRect(124, 30, 1, 110, T.dim);
+        drawText(ROOT_ITEMS[M.sel], 130, 32, T.accent, 1);
+        const char *const *lines = ROOT_DETAIL[M.sel];
+        for (int li = 0; li < 8 && lines[li]; li++) drawText(lines[li], 130, 48 + li * 11, UI_TEXT, 1);
+        return;
+    }
+
+    if (M.page == P_ROM) {
+        drawText("ROM FILE", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        int n = (int)roms.size();
+        if (n == 0) {
+            drawText("NO ROM FOUND", 14, 54, T.accent, 1);
+            drawText("PUT .ROM IN ONE OF:", 14, 70, UI_DIM, 1);
+            drawText(" ~/.local/share/pockemul-zero/", 14, 81, UI_TEXT, 1);
+            drawText(" /media/*/ (SD CARD)", 14, 92, UI_TEXT, 1);
+            drawText(" SHARE/pockemul-zero/ROM", 14, 103, UI_TEXT, 1);
+            drawText("CTRL+L OR RE-ENTER: RESCAN", 14, 118, UI_DIM, 1);
+        } else {
+            int show = std::min(n, 3);
+            int first = 0;
+            if (M.sel >= show) first = M.sel - show + 1;
+            for (int r = 0; r < show && first + r < n; r++) {
+                int idx = first + r;
+                const RomEntry &re = roms[idx];
+                int ry = 52 + r * 15;
+                bool sel = (idx == M.sel);
+                if (sel) fillRect(10, ry - 2, 300, 12, T.accent);
+                RGB c1 = sel ? DARK_TEXT : UI_TEXT;
+                drawText(re.name.c_str(), 14, ry, c1, 1);
+                char szbuf[16], bkbuf[16];
+                snprintf(szbuf, sizeof szbuf, "%ldKB", re.size / 1024);
+                snprintf(bkbuf, sizeof bkbuf, "%dBNK", re.banks);
+                drawText(szbuf, 158, ry, c1, 1);
+                drawText(bkbuf, 206, ry, c1, 1);
+                drawText("OK", 282, ry, sel ? DARK_TEXT : T.accent, 1);
+            }
+            const RomEntry &rd = roms[std::min(std::max(M.sel, 0), n - 1)];
+            int dy = 52 + std::min(n, 3) * 15 + 8;
+            char l1[48], l2[48];
+            snprintf(l1, sizeof l1, "SIZE: %ldKB  BANKS: %d", rd.size / 1024, rd.banks);
+            snprintf(l2, sizeof l2, "HASH: %08X", (unsigned)rd.fileHash);
+            drawText(l1, 14, dy, UI_TEXT, 1);
+            drawText(l2, 14, dy + 11, UI_TEXT, 1);
+            drawText("PATH: ~/.local/share/...", 14, dy + 22, UI_DIM, 1);
+            drawText("ENTER: LOAD + COLD RESET", 14, dy + 33, UI_DIM, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_THEME) {
+        drawText("THEME", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        drawText("SCREEN THEME", 12, 46, UI_DIM, 1);
+        for (int ti = 0; ti < 6; ti++) {
+            int ty = 58 + ti * 11;
+            bool sel = (M.sel == ti);
+            if (sel) fillRect(10, ty - 2, 148, 11, T.accent);
+            fillRect(13, ty + 1, 6, 6, THEMES[ti].swatch);
+            drawText(THEMES[ti].name, 24, ty, sel ? DARK_TEXT : UI_TEXT, 1);
+        }
+        drawText("PLASTIC FINISH", 166, 46, UI_DIM, 1);
+        for (int pj = 0; pj < 3; pj++) {
+            int py = 58 + pj * 14;
+            bool sel = (M.sel == 6 + pj);
+            if (sel) fillRect(162, py - 3, 146, 12, T.accent);
+            fillRect(166, py + 1, 6, 6, PLASTICS[pj].swatch);
+            drawText(PLASTICS[pj].name, 177, py, sel ? DARK_TEXT : UI_TEXT, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_DISPLAY) {
+        drawText("DISPLAY", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        const char *labels[3] = {"LCD SCALE", "LCD STRIPES", "GRID 10PX"};
+        const char *vals[3] = {SCALE_LABELS[st.scale], st.stripes ? "ON" : "OFF", st.grid ? "ON" : "OFF"};
+        for (int di = 0; di < 3; di++) {
+            int dy = 52 + di * 18;
+            bool sel = (M.sel == di);
+            if (sel) fillRect(10, dy - 3, 300, 13, T.accent);
+            drawText(labels[di], 14, dy, sel ? DARK_TEXT : UI_TEXT, 1);
+            drawRight(vals[di], 306, dy, sel ? DARK_TEXT : T.accent, 1);
+        }
+        char vg[48];
+        snprintf(vg, sizeof vg, "VIEWPORT: %s", SCALE_GEOM[st.scale]);
+        drawText(vg, 12, 114, UI_DIM, 1);
+        drawText("L/R OR OK: CHANGE   ESC: BACK", 12, 126, UI_DIM, 1);
+        return;
+    }
+
+    if (M.page == P_KEYMAP) {
+        drawText("KEYMAP", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        int tx = 12;
+        for (int t = 0; t < 5; t++) {
+            int tw = textW(KEYMAP_TABS[t], 1) + 8;
+            bool act = (M.tab == t);
+            fillRect(tx, 46, tw, 11, act ? T.accent : BTN_BG);
+            frameRect(tx, 46, tw, 11, act ? T.accent : T.dim);
+            drawText(KEYMAP_TABS[t], tx + 4, 48, act ? DARK_TEXT : UI_TEXT, 1);
+            tx += tw + 4;
+        }
+        const char *const *kl = KEYMAP_TEXT[M.tab];
+        for (int q = 0; q < 8 && kl[q]; q++) drawText(kl[q], 12, 64 + q * 11, UI_TEXT, 1);
+        return;
+    }
+
+    if (M.page == P_SPEED) {
+        drawText("SPEED", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        for (int s = 0; s < 6; s++) {
+            int sy = 52 + s * 12;
+            bool sel = (M.sel == s);
+            if (sel) fillRect(10, sy - 2, 300, 11, T.accent);
+            char lab[40];
+            if (s < 5) snprintf(lab, sizeof lab, "%s", SPEED_LABELS[s]);
+            else snprintf(lab, sizeof lab, "PAUSE  %s", st.paused ? "ON" : "OFF");
+            drawText(lab, 14, sy, sel ? DARK_TEXT : UI_TEXT, 1);
+            if (s < 5 && s == st.speedIdx) drawText("*", 300, sy, sel ? DARK_TEXT : T.accent, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_AUDIO) {
+        drawText("AUDIO", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        const char *al[3] = {"MUTE", "VOLUME", "BEEP SOUND"};
+        char av[3][16];
+        snprintf(av[0], 16, "%s", st.muted ? "ON" : "OFF");
+        snprintf(av[1], 16, "%d/10", st.volume);
+        snprintf(av[2], 16, "%s", st.beep ? "ON" : "OFF");
+        for (int a = 0; a < 3; a++) {
+            int ay = 56 + a * 18;
+            bool sel = (M.sel == a);
+            if (sel) fillRect(10, ay - 3, 300, 13, T.accent);
+            drawText(al[a], 14, ay, sel ? DARK_TEXT : UI_TEXT, 1);
+            drawRight(av[a], 306, ay, sel ? DARK_TEXT : T.accent, 1);
+        }
+        drawText("ALSA OUTPUT: RESERVED FOR M4", 12, 120, UI_DIM, 1);
+        return;
+    }
+
+    if (M.page == P_SYSTEM) {
+        drawText("SYSTEM", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        const char *sl[4] = {"SOFT RESET (HOT)", "RELEASE KEY LOCKS", "SAVE CONFIG", "EXIT TO APPLAUNCH"};
+        for (int y2 = 0; y2 < 4; y2++) {
+            int yy = 52 + y2 * 14;
+            bool sel = (M.sel == y2);
+            if (sel) fillRect(10, yy - 2, 300, 12, T.accent);
+            drawText(sl[y2], 14, yy, sel ? DARK_TEXT : UI_TEXT, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_ABOUT) {
+        drawText("ABOUT", 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        char l1[48], l2[48], l3[48], l4[48];
+        if (machineReady) {
+            snprintf(l1, sizeof l1, "FW V0.1.0 POCKEMUL-ZERO");
+            snprintf(l2, sizeof l2, "ROM: %s  %ldKB %d BANKS", loadedRomName, loadedRomSize / 1024, loadedRomBanks);
+            snprintf(l3, sizeof l3, "ROM CHECK: %08X", (unsigned)loadedRomHash);
+        } else {
+            snprintf(l1, sizeof l1, "FW V0.1.0 POCKEMUL-ZERO");
+            snprintf(l2, sizeof l2, "ROM: NONE LOADED");
+            snprintf(l3, sizeof l3, "ROM CHECK: --------");
+        }
+        int mv = batteryPercent();
+        char bbuf[8];
+        if (mv >= 0) snprintf(bbuf, sizeof bbuf, "%d%%", mv);
+        else snprintf(bbuf, sizeof bbuf, "--");
+        snprintf(l4, sizeof l4, "SPEED: %s  FPS: %.0f  BAT: %s", st.paused ? "PAUSE" : SPEED_VALUE[st.speedIdx], st.fps, bbuf);
+        const char *AL[8] = {"POCKEMUL G850V PORT - CARDPUTER ZERO", l1, l2, l3, "HOST: CM0 RP3A0 A53X4 512MB",
+                             "SCREEN: 320X170 FBDEV RGB565", l4, "CORE: POCKEMUL PORT  LICENSE: GPL-2.0+"};
+        for (int z = 0; z < 8; z++) drawText(AL[z], 12, 46 + z * 11, z == 0 ? T.accent : UI_TEXT, 1);
+        return;
+    }
+}
+
+static const char *menuLegend() {
+    switch (st.menu.page) {
+    case P_KEYMAP: return MENU_LEGEND_KEYMAP;
+    case P_QUIT: return MENU_LEGEND_QUIT;
+    case P_ABOUT: return MENU_LEGEND_ABOUT;
+    default: return MENU_LEGEND_LIST;
+    }
+}
+
+static void drawLcd(const Theme &T, const Geo &g) {
+    fillRect(g.lx, g.ly, g.lw, g.lh, T.lcdBg);
+    if (machineReady) {
+        machine.pixels(lcdDots);
+        int xs[144], ws[144], ys[48], hs[48];
+        if (st.scale == 0) {
+            for (int dx = 0; dx < 144; dx++) { xs[dx] = g.lx + dx * 2; ws[dx] = 2; }
+            for (int dy = 0; dy < 48; dy++) { ys[dy] = g.ly + dy * 2; hs[dy] = 2; }
+        } else if (st.scale == 2) {
+            for (int dx = 0; dx < 144; dx++) { xs[dx] = g.lx + dx; ws[dx] = 1; }
+            for (int dy = 0; dy < 48; dy++) { ys[dy] = g.ly + dy; hs[dy] = 1; }
+        } else {
+            for (int dx = 0; dx < 144; dx++) {
+                int sx = (dx * 320) / 144, ex = ((dx + 1) * 320) / 144;
+                xs[dx] = sx; ws[dx] = ex - sx;
+            }
+            for (int dy = 0; dy < 48; dy++) {
+                int sy = (dy * 107) / 48, ey = ((dy + 1) * 107) / 48;
+                ys[dy] = g.ly + sy; hs[dy] = ey - sy;
+            }
+        }
+        for (int dy = 0; dy < 48; dy++) {
+            const uint8_t *row = lcdDots + dy * 144;
+            for (int dx = 0; dx < 144; dx++) {
+                if (row[dx]) fillRect(xs[dx], ys[dy], ws[dx], hs[dy], T.lcdFg);
+            }
+        }
+        if (st.stripes) {
+            for (int y = g.ly; y < g.ly + g.lh; y += 2) darkenRect(g.lx, y, g.lw, 1, 225);
+            for (int dx = 0; dx < 144; dx++) darkenRect(xs[dx], g.ly, 1, g.lh, 240);
+        }
+    } else {
+        const char *l1 = "NO G850 ROM";
+        const char *l2 = "CTRL+L: SELECT ROM";
+        const char *l3 = "CTRL+ENTER: MENU";
+        drawText(l1, g.lx + iround((g.lw - textW(l1, 2)) / 2.0), g.ly + g.lh / 2 - 24, T.lcdFg, 2);
+        drawText(l2, g.lx + iround((g.lw - textW(l2, 1)) / 2.0), g.ly + g.lh / 2 + 4, T.lcdFg, 1);
+        drawText(l3, g.lx + iround((g.lw - textW(l3, 1)) / 2.0), g.ly + g.lh / 2 + 18, T.lcdFg, 1);
+        if (st.stripes) {
+            for (int y = g.ly; y < g.ly + g.lh; y += 2) darkenRect(g.lx, y, g.lw, 1, 225);
+        }
+    }
+}
+
+static void draw() {
+    const Theme &T = THEMES[st.theme];
+    const Plastic &P = PLASTICS[st.plastic];
+    Geo G = currentGeo();
+    long long now = nowMs();
+
+    memcpy(fb, bgPanel.data(), sizeof(RGB) * W * H);
+
+    // top HUD
+    fillRect(37, 9, 5, 5, 0x0b0c0e);
+    fillRect(38, 10, 3, 3, T.accent);
+    drawText("G850V", 6, 7, P.ink, 1);
+
+    fillRect(42, 3, 35, 16, T.chipBg);
+    frameRect(42, 3, 35, 16, T.dim);
+    drawText("BASIC", 45, 7, T.lcdFg, 1);
+
+    char clockS[8] = "21:42", batS[8] = "--";
+    time_t tt = time(nullptr);
+    struct tm tmv;
+    localtime_r(&tt, &tmv);
+    snprintf(clockS, sizeof clockS, "%02d:%02d", tmv.tm_hour, tmv.tm_min);
+    int bat = batteryPercent();
+    if (bat >= 0) snprintf(batS, sizeof batS, "%d%%", bat);
+    const char *spTxt = st.paused ? "PAUSE" : SPEED_VALUE[st.speedIdx];
+    int rx = drawRight(clockS, 313, 7, P.ink, 1);
+    rx = drawRight(batS, rx - 6, 7, P.ink, 1);
+    drawRight(spTxt, rx - 6, 7, P.ink, 1);
+
+    const char *centerLabel = nullptr;
+    if (st.menu.open) centerLabel = "MENU";
+    else {
+        int ly = curLayer();
+        if (ly == 1) centerLabel = "SYM";
+        else if (ly == 2) centerLabel = "FN";
+        else if (ly == 3) centerLabel = "ALT";
+        else if (ly == 4) centerLabel = "CTRL";
+    }
+    if (centerLabel) {
+        int ctw = textW(centerLabel, 1) + 8;
+        int ccx = iround((W - ctw) / 2.0);
+        fillRect(ccx, 3, ctw, 16, T.accent);
+        drawText(centerLabel, ccx + 4, 7, DARK_TEXT, 1);
+    }
+
+    drawLcd(T, G);
+
+    if (st.menu.open) drawMenuOverlay();
+
+    // bottom legend
+    const char *legend;
+    if (st.menu.open) legend = menuLegend();
+    else legend = LEGENDS[curLayer()];
+    drawText(legend, 6, 155, P.ink, 1);
+
+    // Esc hold progress bar
+    if (st.escProgress >= 0 && st.escProgress <= 100) {
+        frameRect(122, 162, 76, 5, P.ink);
+        int w = (72 * st.escProgress) / 100;
+        if (w > 0) fillRect(124, 164, w, 1, T.accent);
+    }
+
+    // toast
+    if (st.toastMsg[0] && now < st.toastUntil) {
+        int tw = textW(st.toastMsg, 1) + 10;
+        int tx = iround((W - tw) / 2.0);
+        fillRect(tx, 136, tw, 11, DIALOG_BG);
+        frameRect(tx, 136, tw, 11, T.accent);
+        drawText(st.toastMsg, tx + 5, 138, T.accent, 1);
+    }
+
+    if (st.grid) {
+        for (int gx = 0; gx < 320; gx += 10) blendRect(gx, 0, 1, 170, rgb(77, 215, 255), 46);
+        for (int gy = 0; gy < 170; gy += 10) blendRect(0, gy, 320, 1, rgb(77, 215, 255), 46);
+    }
+}
+
+// ----------------------------------------------------------------- png / ppm ----
+static uint32_t crc32buf(const uint8_t *buf, size_t len, uint32_t crc = 0xFFFFFFFFu) {
+    static uint32_t tbl[256];
+    static bool init = false;
+    if (!init) {
+        for (uint32_t i = 0; i < 256; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1) ? 0xEDB88320u ^ (c >> 1) : c >> 1;
+            tbl[i] = c;
+        }
+        init = true;
+    }
+    for (size_t i = 0; i < len; i++) crc = tbl[(crc ^ buf[i]) & 0xFF] ^ (crc >> 8);
+    return crc;
+}
+static uint32_t adler32buf(const uint8_t *buf, size_t len) {
+    uint32_t a = 1, b = 0;
+    for (size_t i = 0; i < len; i++) { a = (a + buf[i]) % 65521; b = (b + a) % 65521; }
+    return (b << 16) | a;
+}
+static void putBE32(std::vector<uint8_t> &v, uint32_t x) {
+    v.push_back((x >> 24) & 0xFF); v.push_back((x >> 16) & 0xFF); v.push_back((x >> 8) & 0xFF); v.push_back(x & 0xFF);
+}
+static void putChunk(std::vector<uint8_t> &out, const char *type, const std::vector<uint8_t> &data) {
+    putBE32(out, (uint32_t)data.size());
+    size_t start = out.size();
+    out.insert(out.end(), type, type + 4);
+    out.insert(out.end(), data.begin(), data.end());
+    uint32_t crc = crc32buf(out.data() + start, out.size() - start) ^ 0xFFFFFFFFu;
+    putBE32(out, crc);
+}
+static bool writePng(const char *path, const RGB *buf, int w, int h) {
+    std::vector<uint8_t> raw;
+    raw.reserve((w * 3 + 1) * h);
+    for (int y = 0; y < h; y++) {
+        raw.push_back(0);
+        for (int x = 0; x < w; x++) {
+            RGB c = buf[y * w + x];
+            raw.push_back(R(c)); raw.push_back(G(c)); raw.push_back(B(c));
+        }
+    }
+    // zlib stream with stored deflate blocks
+    std::vector<uint8_t> z;
+    z.push_back(0x78); z.push_back(0x01);
+    size_t pos = 0;
+    while (pos < raw.size()) {
+        size_t n = std::min<size_t>(65535, raw.size() - pos);
+        bool last = (pos + n >= raw.size());
+        z.push_back(last ? 1 : 0);
+        z.push_back(n & 0xFF); z.push_back((n >> 8) & 0xFF);
+        z.push_back(~n & 0xFF); z.push_back((~n >> 8) & 0xFF);
+        z.insert(z.end(), raw.begin() + pos, raw.begin() + pos + n);
+        pos += n;
+    }
+    uint32_t ad = adler32buf(raw.data(), raw.size());
+    putBE32(z, ad);
+
+    std::vector<uint8_t> png = {0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A};
+    std::vector<uint8_t> ihdr;
+    putBE32(ihdr, w); putBE32(ihdr, h);
+    ihdr.push_back(8); ihdr.push_back(2); ihdr.push_back(0); ihdr.push_back(0); ihdr.push_back(0);
+    putChunk(png, "IHDR", ihdr);
+    putChunk(png, "IDAT", z);
+    putChunk(png, "IEND", {});
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    fwrite(png.data(), 1, png.size(), f);
+    fclose(f);
+    return true;
+}
+static bool writePpm(const char *path, const RGB *buf, int w, int h) {
+    FILE *f = fopen(path, "wb");
+    if (!f) return false;
+    fprintf(f, "P6\n%d %d\n255\n", w, h);
+    for (int i = 0; i < w * h; i++) {
+        fputc(R(buf[i]), f); fputc(G(buf[i]), f); fputc(B(buf[i]), f);
+    }
+    fclose(f);
+    return true;
+}
+static bool writeImage(const char *path, const RGB *buf, int w, int h) {
+    const char *dot = strrchr(path, '.');
+    if (dot && !strcasecmp(dot, ".ppm")) return writePpm(path, buf, w, h);
+    return writePng(path, buf, w, h);
+}
+
+static void screenshotAndToast() {
+    std::string dir = homeDir() + "/Pictures/g850";
+    mkdir((homeDir() + "/Pictures").c_str(), 0755);
+    mkdir(dir.c_str(), 0755);
+    time_t tt = time(nullptr);
+    struct tm tmv;
+    localtime_r(&tt, &tmv);
+    char fn[512];
+    snprintf(fn, sizeof fn, "%s/shot_%04d%02d%02d_%02d%02d%02d.png", dir.c_str(), tmv.tm_year + 1900, tmv.tm_mon + 1,
+             tmv.tm_mday, tmv.tm_hour, tmv.tm_min, tmv.tm_sec);
+    draw();
+    if (writePng(fn, fb, W, H)) toast("SHOT SAVED");
+    else toast("SHOT FAILED");
+}
+
+// ----------------------------------------------------------------- framebuffer ----
+static int fbFd = -1;
+static uint8_t *fbMem = nullptr;
+static size_t fbMemLen = 0;
+static int fbBpp = 16;
+static int fbStride = 640;
+static int fbRoff = 11, fbRlen = 5, fbGoff = 5, fbGlen = 6, fbBoff = 0, fbBlen = 5;
+
+static int openFramebuffer(const std::string &arg) {
+    std::string dev;
+    if (arg != "auto") {
+        dev = arg;
+    } else {
+        const char *envfb = getenv("VT_FB");
+        if (envfb && *envfb) dev = envfb;
+    }
+    if (dev.empty()) {
+        // 1) /proc/fb: prefer panel-like drivers (st7789 / mipi / panel / dbid)
+        std::vector<std::string> pref, others;
+        FILE *pf = fopen("/proc/fb", "r");
+        if (pf) {
+            char line[256];
+            while (fgets(line, sizeof line, pf)) {
+                int idx = -1;
+                char name[200] = "";
+                if (sscanf(line, "%d %199s", &idx, name) == 2) {
+                    std::string low = name;
+                    for (auto &c : low) c = (char)tolower((unsigned char)c);
+                    std::string path = "/dev/fb" + std::to_string(idx);
+                    if (low.find("st7789") != std::string::npos || low.find("mipi") != std::string::npos ||
+                        low.find("panel") != std::string::npos || low.find("dbid") != std::string::npos)
+                        pref.push_back(path);
+                    else
+                        others.push_back(path);
+                }
+            }
+            fclose(pf);
+        }
+        // 2) remaining /dev/fb*
+        DIR *d = opendir("/dev");
+        if (d) {
+            struct dirent *de;
+            while ((de = readdir(d))) {
+                if (strncmp(de->d_name, "fb", 2) == 0) {
+                    std::string path = std::string("/dev/") + de->d_name;
+                    if (std::find(pref.begin(), pref.end(), path) == pref.end() && std::find(others.begin(), others.end(), path) == others.end())
+                        others.push_back(path);
+                }
+            }
+            closedir(d);
+        }
+        // 3) first candidate whose geometry is 320x170; remember first openable as fallback
+        std::string fallback;
+        std::vector<std::string> all = pref;
+        all.insert(all.end(), others.begin(), others.end());
+        for (auto &p : all) {
+            int fd = open(p.c_str(), O_RDWR);
+            if (fd < 0) continue;
+            struct fb_var_screeninfo v;
+            bool ok = (ioctl(fd, FBIOGET_VSCREENINFO, &v) == 0 && v.xres == W && v.yres == H);
+            close(fd);
+            if (fallback.empty()) fallback = p;
+            if (ok) { dev = p; break; }
+        }
+        if (dev.empty()) dev = fallback;
+    }
+    fbFd = open(dev.c_str(), O_RDWR);
+    if (fbFd < 0) { perror("fb open"); return -1; }
+    struct fb_var_screeninfo v;
+    struct fb_fix_screeninfo f;
+    if (ioctl(fbFd, FBIOGET_VSCREENINFO, &v) != 0 || ioctl(fbFd, FBIOGET_FSCREENINFO, &f) != 0) { perror("fb ioctl"); return -1; }
+    printf("[fb] %s %ux%u bpp=%u stride=%u\n", dev.c_str(), v.xres, v.yres, v.bits_per_pixel, f.line_length);
+    if (v.xres != W || v.yres != H) { fprintf(stderr, "[fb] unexpected size %ux%u\n", v.xres, v.yres); }
+    fbBpp = v.bits_per_pixel;
+    fbStride = f.line_length ? f.line_length : (int)v.xres * (fbBpp / 8);
+    fbRoff = v.red.offset; fbRlen = v.red.length;
+    fbGoff = v.green.offset; fbGlen = v.green.length;
+    fbBoff = v.blue.offset; fbBlen = v.blue.length;
+    fbMemLen = f.smem_len;
+    fbMem = (uint8_t *)mmap(nullptr, fbMemLen, PROT_READ | PROT_WRITE, MAP_SHARED, fbFd, 0);
+    if (fbMem == MAP_FAILED) { perror("mmap"); fbMem = nullptr; return -1; }
+    return 0;
+}
+static inline uint32_t packFb(RGB c) {
+    uint32_t r = (uint32_t)(R(c) * ((1 << fbRlen) - 1) / 255);
+    uint32_t g = (uint32_t)(G(c) * ((1 << fbGlen) - 1) / 255);
+    uint32_t b = (uint32_t)(B(c) * ((1 << fbBlen) - 1) / 255);
+    return (r << fbRoff) | (g << fbGoff) | (b << fbBoff);
+}
+static void presentFb() {
+    if (!fbMem) return;
+    if (fbBpp == 16) {
+        for (int y = 0; y < H; y++) {
+            uint16_t *row = (uint16_t *)(fbMem + (size_t)y * fbStride);
+            const RGB *src = fb + y * W;
+            for (int x = 0; x < W; x++) row[x] = (uint16_t)packFb(src[x]);
+        }
+    } else if (fbBpp == 32) {
+        for (int y = 0; y < H; y++) {
+            uint32_t *row = (uint32_t *)(fbMem + (size_t)y * fbStride);
+            const RGB *src = fb + y * W;
+            for (int x = 0; x < W; x++) row[x] = packFb(src[x]);
+        }
+    } else if (fbBpp == 24) {
+        for (int y = 0; y < H; y++) {
+            uint8_t *row = fbMem + (size_t)y * fbStride;
+            const RGB *src = fb + y * W;
+            for (int x = 0; x < W; x++) {
+                uint32_t v = packFb(src[x]);
+                row[x * 3] = v & 0xFF; row[x * 3 + 1] = (v >> 8) & 0xFF; row[x * 3 + 2] = (v >> 16) & 0xFF;
+            }
+        }
+    }
+}
+
+// ----------------------------------------------------------------- input ----
+bool g_ctrlDown = false, g_altDown = false, g_symDown = false;
+static bool g_shiftDown = false;
+static int symShiftWraps = 0;
+static bool symWrapped[KEY_MAX + 1];
+static int evFd = -1;
+static int downMap[KEY_MAX + 1];
+struct PendingRelease { int gk; long long at; };
+static std::vector<PendingRelease> pending;
+
+static bool escHeld = false, escConsumed = false;
+static long long escDownMs = 0;
+
+static const int LETTER_GK[26] = {
+    g850::Machine::GK_A, g850::Machine::GK_B, g850::Machine::GK_C, g850::Machine::GK_D, g850::Machine::GK_E,
+    g850::Machine::GK_F, g850::Machine::GK_G, g850::Machine::GK_H, g850::Machine::GK_I, g850::Machine::GK_J,
+    g850::Machine::GK_K, g850::Machine::GK_L, g850::Machine::GK_M, g850::Machine::GK_N, g850::Machine::GK_O,
+    g850::Machine::GK_P, g850::Machine::GK_Q, g850::Machine::GK_R, g850::Machine::GK_S, g850::Machine::GK_T,
+    g850::Machine::GK_U, g850::Machine::GK_V, g850::Machine::GK_W, g850::Machine::GK_X, g850::Machine::GK_Y,
+    g850::Machine::GK_Z};
+static const int DIGIT_GK[10] = {g850::Machine::GK_0, g850::Machine::GK_1, g850::Machine::GK_2,
+                                 g850::Machine::GK_3, g850::Machine::GK_4, g850::Machine::GK_5,
+                                 g850::Machine::GK_6, g850::Machine::GK_7, g850::Machine::GK_8,
+                                 g850::Machine::GK_9};
+
+static void releaseAllKeys() {
+    if (machineReady) machine.release_keys();
+    memset(downMap, 0, sizeof downMap);
+    pending.clear();
+    g_ctrlDown = g_altDown = g_symDown = g_shiftDown = false;
+    symShiftWraps = 0;
+    memset(symWrapped, 0, sizeof symWrapped);
+}
+
+static void gkDown(int gk) {
+    if (machineReady && gk) machine.key(gk, true);
+}
+static void gkUp(int gk) {
+    if (machineReady && gk) machine.key(gk, false);
+}
+
+// top row keycodes are QWERTY order, not alphabetical
+static const int kRowQWERTY[10] = {'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'};
+// bottom row Linux keycodes KEY_Z..KEY_M are Z X C V B N M (not a linear letter sequence)
+static const int kRowZXCV[7] = {'Z', 'X', 'C', 'V', 'B', 'N', 'M'};
+static int mapKeyToGk(int code) {
+    if (code >= KEY_Q && code <= KEY_P) return LETTER_GK[kRowQWERTY[code - KEY_Q] - 'A'];
+    if (code >= KEY_A && code <= KEY_L) return LETTER_GK[code - KEY_A];
+    if (code >= KEY_Z && code <= KEY_M) return LETTER_GK[kRowZXCV[code - KEY_Z] - 'A'];
+    if (code >= KEY_1 && code <= KEY_0) return DIGIT_GK[code == KEY_0 ? 0 : code - KEY_1 + 1];
+    switch (code) {
+    case KEY_SPACE: return g850::Machine::GK_SPACE;
+    case KEY_ENTER: case KEY_KPENTER: return g850::Machine::GK_RETURN;
+    case KEY_BACKSPACE: return g850::Machine::GK_BACKSPACE;
+    case KEY_TAB: return g850::Machine::GK_TAB;
+    case KEY_COMMA: return g850::Machine::GK_COMMA;
+    case KEY_DOT: return g850::Machine::GK_PERIOD;
+    case KEY_SLASH: return g850::Machine::GK_SLASH;
+    case KEY_SEMICOLON: return g850::Machine::GK_SEMICOLON;
+    case KEY_APOSTROPHE: return g850::Machine::GK_SEMICOLON;
+    case KEY_EQUAL: return g850::Machine::GK_EQUAL;
+    case KEY_MINUS: return g850::Machine::GK_MINUS;
+    case KEY_LEFTBRACE: return g850::Machine::GK_LKAKKO;
+    case KEY_RIGHTBRACE: return g850::Machine::GK_RKAKKO;
+    case KEY_F1: return g850::Machine::GK_SIN;
+    case KEY_F2: return g850::Machine::GK_COS;
+    case KEY_F3: return g850::Machine::GK_TAN;
+    case KEY_F4: return g850::Machine::GK_LN;
+    case KEY_F5: return g850::Machine::GK_LOG;
+    case KEY_F6: return g850::Machine::GK_SQR;
+    case KEY_F7: return g850::Machine::GK_SQU;
+    case KEY_F8: return g850::Machine::GK_HAT;
+    case KEY_F9: return g850::Machine::GK_FE;
+    case KEY_F10: return g850::Machine::GK_RCP;
+    case KEY_F11: return g850::Machine::GK_KANA;
+    case KEY_F12: return g850::Machine::GK_PI;
+    case KEY_UP: return g850::Machine::GK_UP;
+    case KEY_DOWN: return g850::Machine::GK_DOWN;
+    case KEY_LEFT: return g850::Machine::GK_LEFT;
+    case KEY_RIGHT: return g850::Machine::GK_RIGHT;
+    case KEY_DELETE: return g850::Machine::GK_INSERT;
+    case KEY_INSERT: return g850::Machine::GK_INSERT;
+    case KEY_HOME: return g850::Machine::GK_CLS;
+    case KEY_END: return g850::Machine::GK_BREAK; // FN+N (END) -> BREAK
+    default: return 0;
+    }
+}
+
+static void handleCtrlCombo(int code) {
+    if (code == KEY_ENTER || code == KEY_KPENTER) openMenu(P_ROOT);
+    else if (code == KEY_SPACE) cycleScale(1);
+    else if (code == KEY_T) nextTheme(1);
+    else if (code == KEY_H) openMenu(P_KEYMAP);
+    else if (code == KEY_P) togglePause();
+    else if (code == KEY_S) screenshotAndToast();
+    else if (code == KEY_R) doSoftReset();
+    else if (code == KEY_L) openMenu(P_ROM);
+    else if (code == KEY_D) speedSet(st.speedIdx + 1);
+    else if (code == KEY_O) toggleMute();
+    else if (code == KEY_Z) { releaseAllKeys(); toast("KEY LOCKS RELEASED"); }
+    else if (code == KEY_X) g_running = false;
+}
+static int altMapGk(int code) {
+    switch (code) {
+    case KEY_Q: return g850::Machine::GK_BASIC;
+    case KEY_W: return g850::Machine::GK_TEXT;
+    case KEY_E: return g850::Machine::GK_CLS;
+    case KEY_R: return g850::Machine::GK_2NDF;
+    case KEY_T: return g850::Machine::GK_ANS;
+    case KEY_Y: return g850::Machine::GK_CONST;
+    case KEY_U: return g850::Machine::GK_MDF;
+    case KEY_I: return g850::Machine::GK_CAPS;
+    case KEY_O: return g850::Machine::GK_KANA;
+    case KEY_P: return g850::Machine::GK_PI;
+    case KEY_M: return g850::Machine::GK_MPLUS;
+    case KEY_C: return g850::Machine::GK_RCM;
+    case KEY_D: return g850::Machine::GK_DEG;
+    case KEY_N: return g850::Machine::GK_NPR;
+    case KEY_S: return g850::Machine::GK_INSERT;
+    case KEY_A: return g850::Machine::GK_ASTER;
+    default: return 0;
+    }
+}
+// Symbol placeholders generated by the Cardputer Zero TCA8418 driver while its SYM layer
+// is active (device-tree linux,keymap1, see tca8418_keypad_m5stack.c). Each symbol maps
+// to a real PC-G850V key (optionally with the G850 SHIFT key held); verified on the ROM.
+struct SymTarget { int gk; bool shift; };
+static SymTarget symTarget(int code) {
+    using G = g850::Machine;
+    switch (code) {
+    case 26: return {G::GK_Q, true};          // !  (G850V SHIFT+Q)
+    case 27: return {G::GK_P, true};          // @  (SHIFT+P)
+    case 39: return {G::GK_E, true};          // #  (SHIFT+E)
+    case 40: return {G::GK_R, true};          // $  (SHIFT+R)
+    case 41: return {G::GK_T, true};          // %  (SHIFT+T)
+    case 43: return {G::GK_HAT, false};       // ^  (y^x key)
+    case 51: return {G::GK_Y, true};          // &  (SHIFT+Y)
+    case 52: return {G::GK_ASTER, false};     // *  (keypad *)
+    case 53: return {G::GK_LKAKKO, false};    // (  (keypad "(")
+    case 94: return {G::GK_RKAKKO, false};    // )  (keypad ")")
+    case 55: return {G::GK_J, true};          // ~  (SHIFT+J)
+    case 69: return {0, false};               // `  no PC-G850V equivalent
+    case 70: return {G::GK_K, true};          // _  (SHIFT+K)
+    case 71: return {G::GK_MINUS, false};     // -
+    case 72: return {G::GK_PLUS, false};      // +
+    case 73: return {G::GK_EQUAL, false};     // =
+    case 74: return {G::GK_A, true};          // [  (SHIFT+A)
+    case 75: return {G::GK_S, true};          // ]  (SHIFT+S)
+    case 76: return {G::GK_D, true};          // {  (SHIFT+D)
+    case 77: return {G::GK_F, true};          // }  (SHIFT+F)
+    case 79: return {G::GK_SEMICOLON, false}; // ;
+    case 80: return {G::GK_SEMICOLON, true};  // :  (SHIFT+;)
+    case 81: return {G::GK_U, true};          // '  (SHIFT+U)
+    case 82: return {G::GK_W, true};          // "  (SHIFT+W)
+    case 83: return {G::GK_I, true};          // <  (SHIFT+I)
+    case 85: return {G::GK_O, true};          // >  (SHIFT+O)
+    case 86: return {G::GK_G, true};          // \  (SHIFT+G; G850V ROM prints the yen glyph)
+    case 89: return {G::GK_H, true};          // |  (SHIFT+H)
+    case 90: return {G::GK_COMMA, false};     // ,
+    case 91: return {G::GK_PERIOD, false};    // .
+    case 92: return {G::GK_SLASH, false};     // /
+    case 93: return {G::GK_COMMA, true};      // ?  (SHIFT+,)
+    default: return {0, false};
+    }
+}
+
+static bool isFnOutputKey(int code) {
+    return (code >= KEY_F1 && code <= KEY_F12) || code == KEY_UP || code == KEY_DOWN || code == KEY_LEFT || code == KEY_RIGHT ||
+           code == KEY_DELETE || code == KEY_HOME || code == KEY_PAGEUP || code == KEY_PAGEDOWN || code == KEY_PLAYPAUSE ||
+           code == KEY_MUTE || code == KEY_VOLUMEUP || code == KEY_VOLUMEDOWN || code == KEY_PREVIOUSSONG || code == KEY_NEXTSONG ||
+           code == KEY_HELP || code == KEY_SYSRQ;
+}
+static bool isPunctKey(int code) {
+    return code == KEY_COMMA || code == KEY_DOT || code == KEY_SLASH || code == KEY_SEMICOLON || code == KEY_APOSTROPHE ||
+           code == KEY_EQUAL || code == KEY_MINUS || code == KEY_LEFTBRACE || code == KEY_RIGHTBRACE;
+}
+
+static void onKeyPress(int code) {
+    long long now = nowMs();
+    // modifier keys: the TCA8418 driver emits the base-keymap keycode
+    if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) { g_ctrlDown = true; return; }
+    if (code == KEY_LEFTALT || code == KEY_RIGHTALT) { g_altDown = true; return; }
+    if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) {
+        g_shiftDown = true;
+        if (!st.menu.open) gkDown(g850::Machine::GK_SHIFT);
+        return;
+    }
+    // SYM key: driver emits KEY_CD. While the SYM layer is active the driver sends
+    // symbol placeholder keycodes (see symTarget) instead of the normal keymap.
+    if (code == KEY_CD || code == KEY_COMPOSE) { g_symDown = true; return; }
+    // Fn key itself: driver emits KEY_DVD when the FN layer activates; the keys pressed
+    // in the FN layer already arrive as their final Linux keycodes (F1..F12, arrows, ...).
+    if (code == KEY_DVD) return;
+
+    if (code == KEY_ESC) {
+        if (st.menu.open) { menuEsc(); escConsumed = true; return; }
+        escHeld = true; escConsumed = false; escDownMs = now;
+        return;
+    }
+
+    if (st.menu.open) {
+        menuKey(code);
+        return;
+    }
+
+    if (g_ctrlDown) { handleCtrlCombo(code); return; }
+
+    // Fn-layer app shortcuts (kernel emits final keycodes for FN+key)
+    if (code == KEY_PREVIOUSSONG) { nextTheme(-1); layerNote("fn"); return; }
+    if (code == KEY_NEXTSONG) { nextTheme(1); layerNote("fn"); return; }
+    if (code == KEY_PLAYPAUSE) { togglePause(); layerNote("fn"); return; }
+    if (code == KEY_MUTE) { toggleMute(); layerNote("fn"); return; }
+    if (code == KEY_VOLUMEDOWN) { changeVolume(-1); layerNote("fn"); return; }
+    if (code == KEY_VOLUMEUP) { changeVolume(1); layerNote("fn"); return; }
+    if (code == KEY_BRIGHTNESSDOWN) { changeVolume(-1); layerNote("fn"); return; }
+    if (code == KEY_BRIGHTNESSUP) { changeVolume(1); layerNote("fn"); return; }
+    if (code == KEY_HELP) { openMenu(P_KEYMAP); return; }
+    if (code == KEY_SYSRQ) { screenshotAndToast(); layerNote("fn"); return; }
+    if (code == KEY_PAGEUP) { speedSet(st.speedIdx - 1); layerNote("fn"); return; }     // FN+L = speed -
+    if (code == KEY_PAGEDOWN) { speedSet(st.speedIdx + 1); layerNote("fn"); return; }   // FN+M = speed +
+
+    if (g_altDown) {
+        static long long lastAltZ = -100000;
+        if (code == KEY_Z) {
+            long long t = nowMs();
+            if (t - lastAltZ < 800) {
+                lastAltZ = -100000;
+                gkDown(g850::Machine::GK_OFF);
+                pending.push_back({g850::Machine::GK_OFF, t + 80});
+            } else {
+                lastAltZ = t;
+                toast("ALT+Z AGAIN: POWER OFF");
+            }
+            return;
+        }
+        int gk = altMapGk(code);
+        if (gk) {
+            gkDown(gk);
+            downMap[code] = gk;
+            layerNote("alt");
+            return;
+        }
+    }
+    if (g_symDown) {
+        SymTarget t = symTarget(code);
+        if (t.gk) {
+            if (t.shift) {
+                gkDown(g850::Machine::GK_SHIFT);
+                symShiftWraps++;
+                symWrapped[code] = true;
+            }
+            gkDown(t.gk);
+            downMap[code] = t.gk;
+            layerNote("sym");
+            return;
+        }
+        if (code == 69) { toast("` NOT ON G850V"); return; }   // SYM+W = grave, unavailable
+        if (code == KEY_DELETE) {                                // SYM layer turns BKSP into DELETE
+            gkDown(g850::Machine::GK_BACKSPACE);
+            downMap[code] = g850::Machine::GK_BACKSPACE;
+            layerNote("sym");
+            return;
+        }
+    }
+
+    int gk = mapKeyToGk(code);
+    if (gk) {
+        gkDown(gk);
+        downMap[code] = gk;
+        if (isFnOutputKey(code)) layerNote("fn");
+        else if (isPunctKey(code)) layerNote("sym");
+    }
+}
+
+static void onKeyRelease(int code) {
+    if (code == KEY_LEFTCTRL || code == KEY_RIGHTCTRL) { g_ctrlDown = false; return; }
+    if (code == KEY_LEFTALT || code == KEY_RIGHTALT) { g_altDown = false; return; }
+    if (code == KEY_LEFTSHIFT || code == KEY_RIGHTSHIFT) {
+        g_shiftDown = false;
+        if (!st.menu.open && symShiftWraps == 0) gkUp(g850::Machine::GK_SHIFT);
+        return;
+    }
+    if (code == KEY_CD || code == KEY_COMPOSE) { g_symDown = false; return; }
+    if (code == KEY_ESC) {
+        escHeld = false;
+        st.escProgress = -1;
+        if (!escConsumed && !st.menu.open) {
+            long long held = nowMs() - escDownMs;
+            if (held < 700) {
+                gkDown(g850::Machine::GK_BREAK);
+                pending.push_back({g850::Machine::GK_BREAK, nowMs() + 60});
+            }
+        }
+        escConsumed = false;
+        return;
+    }
+    if (code >= 0 && code <= KEY_MAX) {
+        int gk = downMap[code];
+        if (gk) {
+            gkUp(gk);
+            downMap[code] = 0;
+            if (symWrapped[code]) {
+                symWrapped[code] = false;
+                if (symShiftWraps > 0) symShiftWraps--;
+                if (!g_shiftDown && symShiftWraps == 0) gkUp(g850::Machine::GK_SHIFT);
+            }
+        }
+    }
+}
+
+static void processTimers(long long now) {
+    for (size_t i = 0; i < pending.size();) {
+        if (now >= pending[i].at) { gkUp(pending[i].gk); pending.erase(pending.begin() + i); }
+        else i++;
+    }
+    if (escHeld && !escConsumed && !st.menu.open) {
+        long long held = now - escDownMs;
+        st.escProgress = (int)std::min(100LL, std::max(0LL, held * 100 / 700));
+        if (held >= 700) { g_running = false; }
+    } else {
+        st.escProgress = -1;
+    }
+}
+static void pollInput() {
+    if (evFd >= 0) {
+        struct input_event ev;
+        while (read(evFd, &ev, sizeof ev) == sizeof ev) {
+            if (ev.type != EV_KEY) continue;
+            if (ev.value == 1) onKeyPress(ev.code);
+            else if (ev.value == 0) onKeyRelease(ev.code);
+        }
+    }
+    processTimers(nowMs());
+}
+
+// ----------------------------------------------------------------- selftest ----
+// Scripted logic test (no hardware needed): pockemul-zero --selftest --rom <rom>
+static int runSelfTest() {
+    int fails = 0;
+    auto check = [&](bool cond, const char *name) {
+        printf("[selftest] %s  %s\n", cond ? "PASS" : "FAIL", name);
+        if (!cond) fails++;
+    };
+    auto tap = [&](int code) { onKeyPress(code); onKeyRelease(code); };
+    check(machineReady, "rom loaded");
+    if (!machineReady) return 1;
+
+    machine.run(8000 * 600);
+    uint8_t a[144 * 48];
+    machine.pixels(a);
+    auto tapM = [&](int code) { onKeyPress(code); machine.run(8000 * 40); onKeyRelease(code); machine.run(8000 * 60); };
+    tapM(KEY_Y); tapM(KEY_ENTER);
+    machine.run(8000 * 3000);
+    uint8_t b[144 * 48];
+    machine.pixels(b);
+    int diff = 0;
+    for (int i = 0; i < 144 * 48; i++) diff += (a[i] != b[i]);
+    check(diff > 30, "Y+ENTER after MEMORY CLEAR prompt changes LCD (BASIC boot)");
+
+    g_ctrlDown = true; tap(KEY_ENTER); g_ctrlDown = false;
+    check(st.menu.open && st.menu.page == P_ROOT && st.menu.sel == 0, "CTRL+ENTER opens ROOT menu");
+    tap(KEY_DOWN);
+    check(st.menu.sel == 1, "ROOT down -> THEME");
+    tap(KEY_ENTER);
+    check(st.menu.page == P_THEME && st.menu.sel == st.theme, "ROOT->THEME opens at current theme");
+    tap(KEY_DOWN);
+    check(st.theme == 1, "THEME down applies AMBER live");
+    for (int i = 0; i < 5; i++) tap(KEY_DOWN);
+    tap(KEY_DOWN);
+    check(st.plastic == 1, "THEME down applies BEIGE plastic live");
+    tap(KEY_ESC);
+    check(st.menu.open && st.menu.page == P_ROOT && st.menu.sel == 0, "ESC returns to ROOT");
+    tap(KEY_DOWN); tap(KEY_DOWN); tap(KEY_ENTER);
+    check(st.menu.page == P_DISPLAY && st.menu.sel == 0, "ROOT->DISPLAY");
+    tap(KEY_RIGHT);
+    check(st.scale == 1, "DISPLAY right -> WIDE");
+    tap(KEY_DOWN); tap(KEY_ENTER);
+    check(!st.stripes, "DISPLAY stripes toggled OFF");
+    tap(KEY_ESC);
+    for (int i = 0; i < 4; i++) tap(KEY_DOWN);
+    tap(KEY_ENTER);
+    check(st.menu.page == P_SPEED && st.menu.sel == st.speedIdx, "ROOT->SPEED at current speed");
+    tap(KEY_RIGHT);
+    check(st.speedIdx == 3, "SPEED right -> 3.00X");
+    tap(KEY_ESC);
+    for (int i = 0; i < 5; i++) tap(KEY_DOWN);
+    tap(KEY_ENTER);
+    check(st.menu.page == P_AUDIO, "ROOT->AUDIO");
+    int vol0 = st.volume;
+    tap(KEY_DOWN); tap(KEY_RIGHT);
+    check(st.volume == std::min(10, vol0 + 1), "AUDIO volume +1");
+    tap(KEY_ESC);
+    for (int i = 0; i < 6; i++) tap(KEY_DOWN);
+    tap(KEY_ENTER);
+    check(st.menu.page == P_SYSTEM, "ROOT->SYSTEM");
+    for (int i = 0; i < 3; i++) tap(KEY_DOWN);
+    tap(KEY_ENTER);
+    check(st.menu.page == P_QUIT, "SYSTEM exit opens QUIT dialog");
+    tap(KEY_ESC);
+    check(st.menu.page == P_SYSTEM && st.menu.sel == 3, "QUIT ESC -> SYSTEM sel=3");
+    tap(KEY_ENTER);
+    tap(KEY_RIGHT);
+    check(st.menu.quitSel == 1, "QUIT right selects YES");
+    tap(KEY_ENTER);
+    check(!st.menu.open && !g_running, "QUIT YES closes menu and requests exit");
+    g_running = true;
+    onKeyPress(KEY_ESC);
+    check(escHeld && !escConsumed, "ESC press arms hold tracker");
+    onKeyRelease(KEY_ESC);
+    check(!pending.empty() && pending.back().gk == g850::Machine::GK_BREAK, "ESC tap queues G850 BREAK");
+    processTimers(nowMs() + 100);
+    check(pending.empty() || pending.back().gk != g850::Machine::GK_BREAK, "BREAK auto-released");
+
+    // --- Cardputer Zero TCA8418 driver keycode tests (real device mapping) ---
+    onKeyPress(KEY_Q); check(downMap[KEY_Q] == g850::Machine::GK_Q, "base Q -> G850 Q"); onKeyRelease(KEY_Q);
+    onKeyPress(KEY_Y); check(downMap[KEY_Y] == g850::Machine::GK_Y, "base Y -> G850 Y"); onKeyRelease(KEY_Y);
+    onKeyPress(KEY_1); check(downMap[KEY_1] == g850::Machine::GK_1, "base 1 -> G850 1"); onKeyRelease(KEY_1);
+    onKeyPress(KEY_0); check(downMap[KEY_0] == g850::Machine::GK_0, "base 0 -> G850 0"); onKeyRelease(KEY_0);
+    {
+        // every letter keycode (incl. the Z..M row) must map to its own G850 letter
+        int bad = 0;
+        for (int c = KEY_Q; c <= KEY_P; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[kRowQWERTY[c - KEY_Q] - 'A']) bad++; onKeyRelease(c); }
+        for (int c = KEY_A; c <= KEY_L; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[c - KEY_A]) bad++; onKeyRelease(c); }
+        for (int c = KEY_Z; c <= KEY_M; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[kRowZXCV[c - KEY_Z] - 'A']) bad++; onKeyRelease(c); }
+        // spot-check against literal G850 keys for the row that was mis-indexed before
+        const int expectN[] = {g850::Machine::GK_Z, g850::Machine::GK_X, g850::Machine::GK_C, g850::Machine::GK_V,
+                               g850::Machine::GK_B, g850::Machine::GK_N, g850::Machine::GK_M};
+        for (int i = 0; i < 7; ++i) { onKeyPress(KEY_Z + i); if (downMap[KEY_Z + i] != expectN[i]) bad++; onKeyRelease(KEY_Z + i); }
+        for (int c = KEY_1; c <= KEY_0; ++c) { onKeyPress(c); if (downMap[c] != DIGIT_GK[c == KEY_0 ? 0 : c - KEY_1 + 1]) bad++; onKeyRelease(c); }
+        check(bad == 0, "all 36 letter/digit keycodes map to themselves");
+    }
+    g_symDown = true;
+    onKeyPress(26); check(downMap[26] == g850::Machine::GK_Q && symWrapped[26], "SYM+1 (!) -> SHIFT+Q");
+    onKeyRelease(26); check(!symWrapped[26] && symShiftWraps == 0, "sym shift wrapper released");
+    onKeyPress(90); check(downMap[90] == g850::Machine::GK_COMMA && !symWrapped[90], "SYM+V (,) -> COMMA");
+    onKeyRelease(90);
+    onKeyPress(53); check(downMap[53] == g850::Machine::GK_LKAKKO && !symWrapped[53], "SYM+9 (() -> LKAKKO");
+    onKeyRelease(53);
+    onKeyPress(94); check(downMap[94] == g850::Machine::GK_RKAKKO && !symWrapped[94], "SYM+0 ()) -> RKAKKO");
+    onKeyRelease(94);
+    onKeyPress(93); check(downMap[93] == g850::Machine::GK_COMMA && symWrapped[93], "SYM+M (?) -> SHIFT+COMMA");
+    onKeyRelease(93);
+    onKeyPress(80); check(downMap[80] == g850::Machine::GK_SEMICOLON && symWrapped[80], "SYM+S (:) -> SHIFT+;");
+    onKeyRelease(80);
+    onKeyPress(43); check(downMap[43] == g850::Machine::GK_HAT && !symWrapped[43], "SYM+6 (^) -> HAT");
+    onKeyRelease(43);
+    onKeyPress(70); check(downMap[70] == g850::Machine::GK_K && symWrapped[70], "SYM+E (_) -> SHIFT+K");
+    onKeyRelease(70);
+    onKeyPress(69); check(downMap[69] == 0, "SYM+W (`) has no G850V key");
+    onKeyRelease(KEY_CD); g_symDown = false;
+    g_altDown = true; onKeyPress(KEY_Q);
+    check(downMap[KEY_Q] == g850::Machine::GK_BASIC, "ALT+Q maps to BASIC");
+    onKeyRelease(KEY_Q); g_altDown = false;
+    g_ctrlDown = true; tap(KEY_P); g_ctrlDown = false;
+    check(st.paused, "CTRL+P toggles pause");
+    st.paused = false;
+    onKeyPress(KEY_F1);
+    check(downMap[KEY_F1] == g850::Machine::GK_SIN, "Fn+1 -> F1 -> SIN");
+    onKeyRelease(KEY_F1);
+    onKeyPress(KEY_UP);
+    check(downMap[KEY_UP] == g850::Machine::GK_UP, "Fn+F -> UP -> G850 UP");
+    onKeyRelease(KEY_UP);
+    onKeyPress(KEY_END);
+    check(downMap[KEY_END] == g850::Machine::GK_BREAK, "Fn+N (END) -> G850 BREAK");
+    onKeyRelease(KEY_END);
+    {
+        int sp0 = st.speedIdx;
+        onKeyPress(KEY_PAGEUP);
+        check(st.speedIdx == sp0 - 1, "Fn+L (PGUP) -> speed -");
+        onKeyRelease(KEY_PAGEUP);
+        onKeyPress(KEY_PAGEDOWN);
+        check(st.speedIdx == sp0, "Fn+M (PGDN) -> speed +");
+        onKeyRelease(KEY_PAGEDOWN);
+    }
+    g_running = true;
+    onKeyPress(KEY_ESC);
+    processTimers(escDownMs + 350);
+    check(g_running && st.escProgress >= 45 && st.escProgress <= 55, "ESC hold shows progress (~50%)");
+    processTimers(escDownMs + 720);
+    check(!g_running, "ESC hold 700ms requests exit");
+    g_running = true;
+    onKeyRelease(KEY_ESC);
+    printf("[selftest] %s (%d failures)\n", fails ? "FAILED" : "ALL PASSED", fails);
+    return fails ? 1 : 0;
+}
+
+static int openKeyboard(const std::string &forcePath) {
+    if (!forcePath.empty()) return open(forcePath.c_str(), O_RDONLY | O_NONBLOCK);
+    const char *p = "/dev/input/by-path/platform-3f804000.i2c-event";
+    int fd = open(p, O_RDONLY | O_NONBLOCK);
+    if (fd >= 0) return fd;
+    DIR *d = opendir("/dev/input");
+    if (!d) return -1;
+    struct dirent *de;
+    while ((de = readdir(d))) {
+        if (strncmp(de->d_name, "event", 5) != 0) continue;
+        std::string path = std::string("/dev/input/") + de->d_name;
+        int f = open(path.c_str(), O_RDONLY | O_NONBLOCK);
+        if (f < 0) continue;
+        uint8_t keys[(KEY_MAX + 8) / 8] = {0};
+        if (ioctl(f, EVIOCGBIT(EV_KEY, sizeof keys), keys) >= 0) {
+            auto has = [&](int k) { return (keys[k / 8] >> (k % 8)) & 1; };
+            if (has(KEY_A) && has(KEY_ENTER) && has(KEY_SPACE)) { closedir(d); return f; }
+        }
+        close(f);
+    }
+    closedir(d);
+    return -1;
+}
+
+// ----------------------------------------------------------------- signals ----
+static void onSignal(int) { g_running = false; }
+
+// ----------------------------------------------------------------- main ----
+static void parseArgs(int argc, char **argv) {
+    g_confPath = homeDir() + "/.config/pockemul-zero/pockemul-zero.conf";
+    const char *envconf = getenv("POCKEMUL_ZERO_CONF");
+    if (envconf && *envconf) g_confPath = envconf;
+    const char *envdata = getenv("POCKEMUL_ZERO_DATA");
+    if (envdata && *envdata) g_dataDir = envdata;
+    for (int i = 1; i < argc; i++) {
+        std::string a = argv[i];
+        auto val = [&]() -> const char * { return (i + 1 < argc) ? argv[++i] : ""; };
+        if (a == "--fb") g_fbArg = val();
+        else if (a == "--out") g_outArg = val();
+        else if (a == "--conf") g_confPath = val();
+        else if (a == "--data-dir") g_dataDir = val();
+        else if (a == "--rom") g_romPathArg = val();
+        else if (a == "--evdev") g_evdevArg = val();
+        else if (a == "--run-ms") g_runMs = atoi(val());
+        else if (a == "--no-rom") g_noRom = true;
+        else if (a == "--selftest") g_selftest = true;
+        else if (a == "--theme") g_themeArg = atoi(val());
+        else if (a == "--plastic") g_plasticArg = atoi(val());
+        else if (a == "--scale") g_scaleArg = atoi(val());
+        else if (a == "--stripes") g_stripesArg = atoi(val());
+        else if (a == "--grid") g_gridArg = atoi(val());
+        else if (a == "--speed") g_speedArg = atoi(val());
+        else if (a == "--menu") {
+            std::string v = val();
+            if (v == "root") g_menuArg = P_ROOT;
+            else if (v == "rom") g_menuArg = P_ROM;
+            else if (v == "theme") g_menuArg = P_THEME;
+            else if (v == "display") g_menuArg = P_DISPLAY;
+            else if (v == "keymap") g_menuArg = P_KEYMAP;
+            else if (v == "speed") g_menuArg = P_SPEED;
+            else if (v == "audio") g_menuArg = P_AUDIO;
+            else if (v == "system") g_menuArg = P_SYSTEM;
+            else if (v == "about") g_menuArg = P_ABOUT;
+            else if (v == "quit") g_menuArg = P_QUIT;
+        } else if (a == "--sel") g_selArg = atoi(val());
+        else if (a == "--tab") g_tabArg = atoi(val());
+        else if (a == "--quit-sel") g_quitArg = atoi(val());
+        else if (a == "--paused") st.paused = atoi(val()) != 0;
+    }
+    g_headless = (g_fbArg == "none");
+}
+
+int main(int argc, char **argv) {
+    parseArgs(argc, argv);
+    setvbuf(stdout, nullptr, _IOLBF, 0);
+
+    loadConfig();
+    if (g_themeArg >= 0) st.theme = ((g_themeArg % THEME_COUNT) + THEME_COUNT) % THEME_COUNT;
+    if (g_plasticArg >= 0) st.plastic = ((g_plasticArg % PLASTIC_COUNT) + PLASTIC_COUNT) % PLASTIC_COUNT;
+    if (g_scaleArg >= 0) st.scale = std::min(2, std::max(0, g_scaleArg));
+    if (g_stripesArg >= 0) st.stripes = g_stripesArg != 0;
+    if (g_gridArg >= 0) st.grid = g_gridArg != 0;
+    if (g_speedArg >= 0) st.speedIdx = std::min(4, std::max(0, g_speedArg));
+
+    rebuildBackground();
+
+    // ROM: explicit --rom first, else config rom_path, else first valid scanned ROM
+    if (!g_noRom) {
+        if (!g_romPathArg.empty()) {
+            if (loadRomFile(g_romPathArg) == 0) {
+                printf("[rom] loaded %s (%ld bytes, %d banks, hash %08X)\n", g_romPathArg.c_str(), loadedRomSize,
+                       loadedRomBanks, (unsigned)loadedRomHash);
+            } else {
+                fprintf(stderr, "[rom] failed to load %s\n", g_romPathArg.c_str());
+            }
+        }
+    }
+    scanRoms(!g_headless);
+    if (!machineReady && !g_noRom) {
+        if (!g_romPathArg.empty() && roms.empty()) {
+            // already tried
+        } else if (!roms.empty()) {
+            int pick = 0;
+            if (!g_romPathArg.empty()) {
+                for (size_t i = 0; i < roms.size(); i++) if (roms[i].path == g_romPathArg) pick = (int)i;
+            }
+            if (loadRomFile(roms[pick].path) == 0) {
+                romIdx = pick;
+                printf("[rom] loaded %s (auto)\n", roms[pick].path.c_str());
+            }
+        }
+    } else if (machineReady && !g_romPathArg.empty()) {
+        for (size_t i = 0; i < roms.size(); i++) if (roms[i].path == g_romPathArg) { romIdx = (int)i; break; }
+    }
+
+    if (g_selftest) return runSelfTest();
+
+    if (g_menuArg >= 0) {
+        st.menu.open = true;
+        st.menu.page = g_menuArg;
+        if (g_selArg >= 0) st.menu.sel = g_selArg;
+        if (g_tabArg >= 0) st.menu.tab = g_tabArg;
+        if (g_quitArg >= 0) st.menu.quitSel = g_quitArg;
+        if (g_menuArg == P_THEME && g_selArg < 0) st.menu.sel = st.theme;
+    }
+
+    if (g_headless) {
+        if (machineReady && g_runMs > 0) {
+            machine.run((uint32_t)((double)g_runMs * 8000.0 * SPEEDS[st.speedIdx]));
+        }
+        st.fps = 30;
+        draw();
+        if (g_outArg.empty()) { fprintf(stderr, "headless: --out required\n"); return 2; }
+        bool ok = writeImage(g_outArg.c_str(), fb, W, H);
+        printf("[headless] wrote %s (%s)\n", g_outArg.c_str(), ok ? "ok" : "FAILED");
+        return ok ? 0 : 1;
+    }
+
+    if (openFramebuffer(g_fbArg) != 0) {
+        fprintf(stderr, "cannot open framebuffer, exiting\n");
+        return 1;
+    }
+    evFd = openKeyboard(g_evdevArg);
+    if (evFd < 0) fprintf(stderr, "[input] keyboard device not found (continuing without input)\n");
+    else printf("[input] keyboard fd=%d\n", evFd);
+    signal(SIGINT, onSignal);
+    signal(SIGTERM, onSignal);
+    signal(SIGHUP, onSignal);
+
+    memset(downMap, 0, sizeof downMap);
+
+    long long lastFrame = nowMs();
+    long long lastEmu = lastFrame;
+    double accCycles = 0;
+    long long fpsWindowStart = lastFrame;
+    int fpsFrames = 0;
+    double fpsValue = 0;
+
+    draw();
+    presentFb();
+
+    while (g_running) {
+        long long now = nowMs();
+        pollInput();
+        now = nowMs();
+
+        if (machineReady && !st.paused && !st.menu.open) {
+            double elapsed = (double)(now - lastEmu);
+            if (elapsed < 0) elapsed = 0;
+            if (elapsed > 100) elapsed = 100;
+            accCycles += elapsed * 8000.0 * SPEEDS[st.speedIdx];
+        }
+        lastEmu = now;
+        if (machineReady && !st.paused && !st.menu.open) {
+            uint32_t todo = (uint32_t)accCycles;
+            accCycles -= todo;
+            while (todo > 0) {
+                uint32_t chunk = todo > 40000 ? 40000 : todo;
+                machine.run(chunk);
+                todo -= chunk;
+                if (!g_running) break;
+            }
+        } else {
+            accCycles = 0;
+        }
+
+        if (now - lastFrame >= 33) {
+            fpsFrames++;
+            if (now - fpsWindowStart >= 1000) {
+                fpsValue = fpsFrames * 1000.0 / (double)(now - fpsWindowStart);
+                fpsWindowStart = now;
+                fpsFrames = 0;
+                st.fps = fpsValue;
+            }
+            draw();
+            presentFb();
+            lastFrame = now;
+        }
+
+        // sleep until next event or frame
+        long long waitMs = 33 - (nowMs() - lastFrame);
+        if (waitMs < 1) waitMs = 1;
+        if (evFd >= 0) {
+            struct timeval tv;
+            tv.tv_sec = waitMs / 1000;
+            tv.tv_usec = (waitMs % 1000) * 1000;
+            fd_set fds;
+            FD_ZERO(&fds);
+            FD_SET(evFd, &fds);
+            select(evFd + 1, &fds, nullptr, nullptr, &tv);
+        } else {
+            usleep(waitMs * 1000);
+        }
+    }
+
+    saveConfig();
+    if (fbMem) munmap(fbMem, fbMemLen);
+    if (fbFd >= 0) close(fbFd);
+    if (evFd >= 0) close(evFd);
+    printf("[pockemul-zero] exit\n");
+    return 0;
+}

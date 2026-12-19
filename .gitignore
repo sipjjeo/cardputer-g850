@@ -63,3 +63,6 @@ zero/tools/zoom_*.png
 
 # 一次性真机带机脚本（绑定特定设备与本地路径，不入库）
 zero/tools/device_*.py
+
+# --- Cardputer Zero PockEmul port (branch pockemul-zero) ---
+zero-pockemul/build/
