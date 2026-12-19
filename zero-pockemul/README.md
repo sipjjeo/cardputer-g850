@@ -23,7 +23,7 @@ The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED
 Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
 
-## Multi-machine support (v0.3.0)
+## Multi-machine support (v0.4.0)
 
 The app now boots any implemented machine behind one interface (`src/core/vm.h`,
 `pz::Vm`). `MACHINE` is the first item of the ROOT menu (also `Ctrl+L`), following the
@@ -31,11 +31,11 @@ machine-select UI design: a list of all models with brand/CPU/status, a detail p
 per model, a switch confirm dialog, and a ROM guide page when the chosen machine has
 no usable ROM image.
 
-| Machine | Status in v0.3.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
+| Machine | Status in v0.4.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
 |---|---|---|---|
 | SHARP PC-G850V | **Active** — original port, unchanged behaviour | `src/core/g850.cpp` | `PC-G850V.ROM` (360448 B, 22 banks) |
 | SHARP PC-1500 | **Ported** — boots to `NEW0? :CHECK`, `CL NEW0 <RET>`, `PRINT 1+2` → `3` | `src/core/lh5801.cpp` + `src/core/pc1500.cpp` | `SYS1500.ROM` (16384 B) |
-| CANON X-07 | Planned — listed, shown as `SOON` (read-only detail) | — | — |
+| CANON X-07 | **Ported (v0.4.0)** — boots to `Copyright (c) 1983 by Microsoft & Canon / Bytes free />`, `PRINT 1+2` → `3` | `src/core/x07.cpp` + `src/core/x07char.h` + `src/core/z80.c` | `X-07.ROM` or `rom_xo7.bin` (20480 / 20481 B — the trailing byte of the PockEmul dump is ignored) |
 | SHARP PC-1600 | Planned — listed, shown as `SOON` | — | — |
 | SHARP PC-E500 / E500S | Planned — listed, shown as `SOON` | — | — |
 | SHARP PC-1211 | Planned — listed, shown as `SOON` | — | — |
@@ -56,8 +56,17 @@ PC-1500 port details (Qt-free from PockEmul):
 - The LCD view fits any machine's dot matrix into the 288×96 LCD area (integer scale
   when ≥2× fits, else a fractional aspect-preserving fit so the 156×7 PC-1500 line is
   readable).
-- The other five screenshot models are visible in the `MACHINE` list as `SOON` with
-  their CPU/LCD/ROM details; their CPU cores (CT6834, LH5803, SC62015, TinyBasic,
+- X-07 port (Qt-free from PockEmul `machine/cx07.cpp` + `cpu/ct6834.cpp`): Z80 at
+  1.44 MHz (reuses the `z80.c` PAGED core, 64 KB flat map: RAM 0000–9FFF, BASIC ROM
+  B000–FFFF), CT6834 LCD/keyboard CCU (command table, 120×32 VRAM, 6×8 glyph RAM,
+  time/status replies, interrupt-driven response handshake with NSC800-style
+  `CALL 0x3C` vectors), 6×8 character generator table from `machine/cx07char.h`.
+  Keyboard: letters/digits/punctuation → ASCII key codes, F1–F6 (`SIN..SQR`) →
+  UDK macros (Shift+Fn = shifted UDK), arrows → stick + cursor keys, SHIFT/Ctrl-Break
+  flags, Space STRIG. Serial/K7 tape/buzzer ports are stubbed (like PockEmul's
+  unconnected peripherals). ROM scan now accepts `.bin` and any ported machine's fit.
+- The other four screenshot models are visible in the `MACHINE` list as `SOON` with
+  their CPU/LCD/ROM details; their CPU cores (LH5803, SC62015, TinyBasic,
   HD61700) are not yet ported into this Qt-free build.
 
 ## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
@@ -83,7 +92,7 @@ Firmware details:
 
 ## Deferred from PockEmul
 
-- PockEmul's remaining calculator models: X-07, PC-1600, PC-E500, PC-1211, PB-1000
+- PockEmul's remaining calculator models: PC-1600, PC-E500, PC-1211, PB-1000
   (listed as `SOON` in the MACHINE menu; see `docs/ROADMAP-OTHER-MODELS.md`).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
@@ -166,6 +175,7 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.4.0: X-07 headless boot (native, `rom_xo7.bin` 20481 B): `Copyright (c) 1983 by Microsoft & Canon / 47708 Bytes free />`; key injection `PRINT 1+2<RET>` prints `3`; G850V `--selftest` still ALL PASSED.
 - v0.3.0: G850V `--selftest` still ALL PASSED; PC-1500 headless boot from `SYS1500.ROM`
   shows `NEW0? :CHECK`; the MACHINE list / detail / confirm / ROM-help pages render as
   designed (`--menu machine|mdetail|mconfirm|mromhelp`).

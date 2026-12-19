@@ -14,7 +14,7 @@ OUT    ?= $(BUILD)/pockemul-zero
 
 CFLAGS   := -O2 -std=gnu11 -Wall -Wextra -I src -I src/core
 CXXFLAGS := -O2 -std=gnu++17 -Wall -Wextra -I src -I src/core
-COREOBJ  := $(BUILD)/g850.o $(BUILD)/periph.o $(BUILD)/z80.o $(BUILD)/lh5801.o $(BUILD)/pc1500.o
+COREOBJ  := $(BUILD)/g850.o $(BUILD)/periph.o $(BUILD)/z80.o $(BUILD)/lh5801.o $(BUILD)/pc1500.o $(BUILD)/x07.o
 
 .PHONY: all clean
 
@@ -39,6 +39,9 @@ $(BUILD)/lh5801.o: src/core/lh5801.cpp src/core/lh5801.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/pc1500.o: src/core/pc1500.cpp src/core/vm.h src/core/lh5801.h src/core/g850.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/x07.o: src/core/x07.cpp src/core/vm.h src/core/z80.h src/core/x07char.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(OUT): $(BUILD)/main.o $(COREOBJ)

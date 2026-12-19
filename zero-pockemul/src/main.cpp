@@ -429,7 +429,7 @@ static const MachineDef MACHINES[] = {
     {"g850v", "SHARP", "PC-G850V", "G850V", "Z80", "144x48", "PC-G850V.ROM", "360448 B - 22 BANKS",
      "BASIC / C / CASL / Z80 ASM", "CE-126P + CE-152 READY", "g850", true, nullptr},
     {"x07", "CANON", "X-07", "X-07", "Z80", "120x32", "X-07.ROM", "20480 B - 20 KB",
-     "BASIC / ASSEMBLER / CALC", "Z80 + CT6834 LCD CTRL", "x07", false, nullptr},
+     "BASIC / ASSEMBLER / CALC", "Z80 + CT6834 LCD CTRL", "x07", true, pz::createX07Vm},
     {"pc1600", "SHARP", "PC-1600", "PC1600", "LH5803+Z80", "156x32", "PC-1600.ROM", "MULTI ROM BANK SET",
      "DUAL CPU POCKET COMPUTER", "156x32 DOT LCD", "1600", false, nullptr},
     {"pc1500", "SHARP", "PC-1500", "PC1500", "LH5801", "156x7", "SYS1500.ROM", "16384 B - 16 KB",
@@ -452,6 +452,7 @@ static bool nameHasKey(const std::string &name, const char *key) {
 static bool romFits(const MachineDef &d, long size) {
     if (!strcmp(d.id, "g850v")) return validRomSize(size) > 0;
     if (!strcmp(d.id, "pc1500")) return size == 0x4000;
+    if (!strcmp(d.id, "x07")) return size == 0x5000 || size == 0x5001; // 20 KB ROM (+1 trailing byte in PockEmul dump)
     return false;
 }
 static int machineIndex(const char *id) {
@@ -512,7 +513,7 @@ static bool endsWithRom(const char *name) {
     size_t n = strlen(name);
     if (n < 5) return false;
     const char *e = name + n - 4;
-    return strcasecmp(e, ".rom") == 0;
+    return strcasecmp(e, ".rom") == 0 || strcasecmp(e, ".bin") == 0;
 }
 static void addRomCandidate(const std::string &path) {
     struct stat sb;
@@ -526,6 +527,11 @@ static void addRomCandidate(const std::string &path) {
     int banks = validRomSize(e.size);
     e.valid = banks > 0;
     e.banks = banks > 0 ? banks : 0;
+    if (!e.valid) {
+        for (int i = 0; i < MACHINE_COUNT; i++) {
+            if (MACHINES[i].ported && romFits(MACHINES[i], e.size)) { e.valid = true; e.banks = 1; break; }
+        }
+    }
     if (e.valid) {
         printf("[rom] found %s (%ld bytes, %d banks)\n", path.c_str(), e.size, e.banks);
     }
