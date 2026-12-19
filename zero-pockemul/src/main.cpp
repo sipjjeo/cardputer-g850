@@ -240,7 +240,7 @@ struct State {
     int plastic = 0;
     int scale = 0; // 0 FIT2, 1 WIDE, 2 1X
     bool grid = false;
-    bool stripes = true;
+    bool stripes = false;
     int speedIdx = 2;
     bool paused = false;
     bool muted = false;
@@ -438,8 +438,8 @@ static const MachineDef MACHINES[] = {
      "E500 / E500S / E550 SERIES", "240x32 DOT LCD", "e500", true, pz::createE500Vm},
     {"pc1211", "SHARP", "PC-1211", "PC1211", "TINY BASIC", "144x7", "CHAR-1211.ROM", "15340 B - 5x7 CHAR FONT (NO CPU ROM)",
      "TINY BASIC SIMULATOR", "24 CHAR 1 LINE LCD", "1211", true, pz::createPc1211Vm},
-    {"pb1000", "CASIO", "PB-1000", "PB1000", "HD61700", "156x32", "PB-1000.ROM", "ROM0 6K + ROM1 32K",
-     "CASIO PB-1000 (NOT SHARP)", "HD61700 / BASIC", "pb1000", false, nullptr},
+    {"pb1000", "CASIO", "PB-1000", "PB1000", "HD61700", "192x32", "ROM0.BIN", "6144 B + ROM1.BIN 32768 B + CHR.BIN 2048 B",
+     "CASIO PB-1000 (NOT SHARP)", "HD61700 / HD44352 LCD", "rom0", true, pz::createPb1000Vm},
 };
 static const int MACHINE_COUNT = (int)(sizeof(MACHINES) / sizeof(MACHINES[0]));
 static const char *curMachineId() { return curMachine ? curMachine->id : nullptr; }
@@ -456,6 +456,7 @@ static bool romFits(const MachineDef &d, long size) {
     if (!strcmp(d.id, "pc1600")) return size == 0x4000 || size == 0x18000 || size == 0x18001; // romI-0 slot or merged 6x16 KB set
     if (!strcmp(d.id, "pce500")) return size == 0x40000; // s3.rom / s3-8.3-E500S.rom (256 KB system ROM)
     if (!strcmp(d.id, "pc1211")) return size == 15340; // PockEmul resources/pc1211/char-1211.rom (Tiny Basic, no CPU ROM)
+    if (!strcmp(d.id, "pb1000")) return size == 6144 || size == 32768; // rom0.bin (6 KB) or rom1.bin (32 KB), sibling files required
     return false;
 }
 static int machineIndex(const char *id) {
@@ -1503,27 +1504,13 @@ static void drawLcd(const Theme &T, const Geo &g) {
         vm->pixels(lcdDots);
         static int xs[240], ws[240], ys[64], hs[64];
         if (st.scale == 0) {
-            // FIT: integer scale when >= 2x fits (pixel-perfect), otherwise
-            // a fractional aspect-preserving fit so 1-line LCDs stay readable
-            int sc = std::min(g.lw / w, g.lh / h);
-            if (sc >= 2) {
-                int ox = g.lx + (g.lw - w * sc) / 2;
-                int oy = g.ly + (g.lh - h * sc) / 2;
-                for (int dx = 0; dx < w; dx++) { xs[dx] = ox + dx * sc; ws[dx] = sc; }
-                for (int dy = 0; dy < h; dy++) { ys[dy] = oy + dy * sc; hs[dy] = sc; }
-            } else {
-                double fs = std::min((double)g.lw / w, (double)g.lh / h);
-                int tw = std::max(1, (int)(w * fs + 0.5)), th = std::max(1, (int)(h * fs + 0.5));
-                int ox = g.lx + (g.lw - tw) / 2, oy = g.ly + (g.lh - th) / 2;
-                for (int dx = 0; dx < w; dx++) {
-                    int a = (dx * tw) / w, b = ((dx + 1) * tw) / w;
-                    xs[dx] = ox + a; ws[dx] = std::max(1, b - a);
-                }
-                for (int dy = 0; dy < h; dy++) {
-                    int a = (dy * th) / h, b = ((dy + 1) * th) / h;
-                    ys[dy] = oy + a; hs[dy] = std::max(1, b - a);
-                }
-            }
+            // FIT: always the largest integer scale that fits (pixel-perfect,
+            // every LCD dot is a uniform sc x sc square; no fractional stretch)
+            int sc = std::max(1, std::min(g.lw / w, g.lh / h));
+            int ox = g.lx + (g.lw - w * sc) / 2;
+            int oy = g.ly + (g.lh - h * sc) / 2;
+            for (int dx = 0; dx < w; dx++) { xs[dx] = ox + dx * sc; ws[dx] = sc; }
+            for (int dy = 0; dy < h; dy++) { ys[dy] = oy + dy * sc; hs[dy] = sc; }
         } else if (st.scale == 2) {
             for (int dx = 0; dx < w; dx++) { xs[dx] = g.lx + dx; ws[dx] = 1; }
             for (int dy = 0; dy < h; dy++) { ys[dy] = g.ly + dy; hs[dy] = 1; }
@@ -2203,7 +2190,7 @@ static int runSelfTest() {
     };
     auto tap = [&](int code) { onKeyPress(code); onKeyRelease(code); };
     // Deterministic defaults: the selftest must not depend on the saved config file
-    st.theme = 0; st.plastic = 0; st.scale = 0; st.stripes = true; st.grid = false;
+    st.theme = 0; st.plastic = 0; st.scale = 0; st.stripes = false; st.grid = false;
     st.speedIdx = 2; st.paused = false; st.muted = false; st.volume = 6; st.beep = true;
     // The scripted selftest drives the PC-G850V core directly: force it active
     if (!(curMachine && !strcmp(curMachine->id, "g850v") && machineReady && vm == &g850Vm)) {
@@ -2249,6 +2236,8 @@ static int runSelfTest() {
     tap(KEY_RIGHT);
     check(st.scale == 1, "DISPLAY right -> WIDE");
     tap(KEY_DOWN); tap(KEY_ENTER);
+    check(st.stripes, "DISPLAY stripes toggled ON");
+    tap(KEY_ENTER);
     check(!st.stripes, "DISPLAY stripes toggled OFF");
     tap(KEY_ESC);
     for (int i = 0; i < 4; i++) tap(KEY_DOWN);

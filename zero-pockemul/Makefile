@@ -14,7 +14,7 @@ OUT    ?= $(BUILD)/pockemul-zero
 
 CFLAGS   := -O2 -std=gnu11 -Wall -Wextra -I src -I src/core
 CXXFLAGS := -O2 -std=gnu++17 -Wall -Wextra -I src -I src/core
-COREOBJ  := $(BUILD)/g850.o $(BUILD)/periph.o $(BUILD)/z80.o $(BUILD)/lh5801.o $(BUILD)/pc1500.o $(BUILD)/x07.o $(BUILD)/pc1600.o $(BUILD)/pce500.o $(BUILD)/pc1211.o $(BUILD)/pc1211_tb.o
+COREOBJ  := $(BUILD)/g850.o $(BUILD)/periph.o $(BUILD)/z80.o $(BUILD)/lh5801.o $(BUILD)/pc1500.o $(BUILD)/x07.o $(BUILD)/pc1600.o $(BUILD)/pce500.o $(BUILD)/pc1211.o $(BUILD)/pc1211_tb.o $(BUILD)/pb1000.o $(BUILD)/hd61700.o $(BUILD)/hd44352.o
 
 .PHONY: all clean
 
@@ -54,6 +54,15 @@ $(BUILD)/pc1211.o: src/core/pc1211.cpp src/core/pc1211_tb.h src/core/pc1211_font
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(BUILD)/pc1211_tb.o: src/core/pc1211_tb.cpp src/core/pc1211_tb.h src/core/qtc.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/pb1000.o: src/core/pb1000.cpp src/core/vm.h src/core/hd61700.h src/core/hd44352.h src/core/g850.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/hd61700.o: src/core/hd61700.cpp src/core/hd61700.h | $(BUILD)
+	$(CXX) $(CXXFLAGS) -c $< -o $@
+
+$(BUILD)/hd44352.o: src/core/hd44352.cpp src/core/hd44352.h | $(BUILD)
 	$(CXX) $(CXXFLAGS) -c $< -o $@
 
 $(OUT): $(BUILD)/main.o $(COREOBJ)
