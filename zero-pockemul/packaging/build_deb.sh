@@ -6,7 +6,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ZERO=$(CDPATH= cd -- "$HERE/.." && pwd)
 BIN="${1:-$ZERO/build/arm64/pockemul-zero}"
 PKG=pockemul-zero
-VER=0.2.0
+VER=0.3.0
 ARCH=arm64
 ROOT="$ZERO/build/debroot"
 
@@ -28,7 +28,7 @@ install -m 755 "$BIN"                        "$ROOT/usr/share/APPLaunch/bin/pock
 install -m 755 "$HERE/run-pockemul-zero"     "$ROOT/usr/share/APPLaunch/bin/run-pockemul-zero"
 install -m 644 "$HERE/pockemul-zero.desktop" "$ROOT/usr/share/APPLaunch/applications/pockemul-zero.desktop"
 install -m 644 "$ZERO/assets/pockemul-zero.png"   "$ROOT/usr/share/APPLaunch/share/images/pockemul-zero.png"
-printf 'Place PC-G850 ROM images (*.rom, 16KB-aligned) here.\nROMs are NOT included in this package for copyright reasons.\n' \
+printf 'Place ROM images here (ROMs are NOT included in this package for copyright reasons).\n\n  PC-G850V : PC-G850V.ROM  (360448 bytes, 22 banks)\n  PC-1500  : SYS1500.ROM   (16384 bytes)\n\nThe app scans ~/.local/share/pockemul-zero/, /media/* (SD card) and this ROM folder.\n' \
     > "$ROOT/usr/share/APPLaunch/share/pockemul-zero/ROM/README.txt"
 chmod 644 "$ROOT/usr/share/APPLaunch/share/pockemul-zero/ROM/README.txt"
 
@@ -40,7 +40,7 @@ Maintainer: sipjjeo <sipjjeo@users.noreply.github.com>
 Section: APPLaunch
 Priority: optional
 Installed-Size: $(du -sk "$ROOT/usr" | cut -f1)
-Description: PockEmul SHARP PC-G850V core port for M5Stack Cardputer Zero (native fbdev + evdev, 320x170)
+Description: PockEmul core port for M5Stack Cardputer Zero: SHARP PC-G850V + PC-1500, multi-machine selector (native fbdev + evdev, 320x170)
 EOF
 
 cat > "$ROOT/DEBIAN/postinst" <<'EOF'

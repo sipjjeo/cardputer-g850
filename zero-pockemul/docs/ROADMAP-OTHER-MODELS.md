@@ -1,6 +1,7 @@
 # Other PockEmul machines — porting roadmap
 
-Status of this document: **planning note** (v0.2.0 ships the PC-G850V machine only).
+Status of this document: **planning note** (v0.3.0 ships PC-G850V + PC-1500; the other
+six screenshot models are listed in the MACHINE menu as `SOON`).
 It lists what "other models" means inside PockEmul, what each family needs, and the
 order this project intends to port them onto Cardputer Zero.
 
@@ -14,12 +15,12 @@ keyboard matrix re-implemented Qt-free (the way `src/core/g850.cpp` and
 
 | Family (PockEmul machines) | CPU (PockEmul) | Core size in PockEmul | Reuses `z80.c`? | ROM needed to run |
 |---|---|---|---|---|
-| **SHARP PC-G850V** (done) | Z80 | `sharp/g850v.cpp` 620 lines, `sed1560.cpp` | yes | PC-G850V 360448 B |
+| **SHARP PC-G850V** (done, ACTIVE) | Z80 | `sharp/g850v.cpp` 620 lines, `sed1560.cpp` | yes | PC-G850V 360448 B |
 | SHARP PC-1600 | LH5803 + Z80 (switchable) + LH5810 I/O, HD61102 LCD x2 | `sharp/pc1600.cpp` 1486 lines + `cpu/lh5803`, `lh5810`, `hd61102`, `lu57813p`, `tc8576p` | partly | PC-1600 ROM |
 | Canon X-07 (CX-07) | Z80 | `cx07.cpp` 930 lines, `ct6834`, `sed1560`-like LCD | **yes** | X-07 ROM |
 | SHARP PC-12xx / 13xx / 14xx / 2500 | SC61860 (4-bit) | `cpu/sc61860.cpp` + ~10 machine files | no | each model ROM |
 | SHARP PC-1211 / 1245 / 1280 | SC61860 / tiny | many small files | no | each model ROM |
-| SHARP PC-1500 / PC-1500A (Tandy PC-2) | LH5801 | `cpu/lh5801.cpp` + `sharp/pc1500.cpp` 857 lines | no | PC-1500 ROM |
+| **SHARP PC-1500 / PC-1500A (Tandy PC-2)** (ported in v0.3.0, `src/core/pc1500.cpp` + `lh5801.cpp`) | LH5801 | `cpu/lh5801.cpp` + `sharp/pc1500.cpp` 857 lines | no | PC-1500 ROM |
 | SHARP PC-E500 / E500S / E550 | SC62015 | `cpu/sc62015.cpp` + `sharp/e500.cpp` | no | PC-E500 ROM |
 | Casio PB-1000 / PB-2000C / FX-890P / FX-8000G / Z-1 | HD61700 / 80C188 | `cpu/hd61700.cpp`, `i80L188EB.cpp` | no | each model ROM |
 | HP-41 / HP-15C / 11C / 12C / 16C | HP Nut | `cpu/hpnut.cpp` | no | ROM |

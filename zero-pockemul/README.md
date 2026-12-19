@@ -23,6 +23,43 @@ The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED
 Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
 
+## Multi-machine support (v0.3.0)
+
+The app now boots any implemented machine behind one interface (`src/core/vm.h`,
+`pz::Vm`). `MACHINE` is the first item of the ROOT menu (also `Ctrl+L`), following the
+machine-select UI design: a list of all models with brand/CPU/status, a detail page
+per model, a switch confirm dialog, and a ROM guide page when the chosen machine has
+no usable ROM image.
+
+| Machine | Status in v0.3.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
+|---|---|---|---|
+| SHARP PC-G850V | **Active** — original port, unchanged behaviour | `src/core/g850.cpp` | `PC-G850V.ROM` (360448 B, 22 banks) |
+| SHARP PC-1500 | **Ported** — boots to `NEW0? :CHECK`, `CL NEW0 <RET>`, `PRINT 1+2` → `3` | `src/core/lh5801.cpp` + `src/core/pc1500.cpp` | `SYS1500.ROM` (16384 B) |
+| CANON X-07 | Planned — listed, shown as `SOON` (read-only detail) | — | — |
+| SHARP PC-1600 | Planned — listed, shown as `SOON` | — | — |
+| SHARP PC-E500 / E500S | Planned — listed, shown as `SOON` | — | — |
+| SHARP PC-1211 | Planned — listed, shown as `SOON` | — | — |
+| CASIO PB-1000 | Planned — listed, shown as `SOON` | — | — |
+
+PC-1500 port details (Qt-free from PockEmul):
+
+- `src/core/lh5801.cpp/.h` — LH5801 CPU core (`src/cpu/lh5801.cpp`).
+- `src/core/pc1500.cpp` — memory map (2 KB internal RAM at 0x4000, VRAM 0x7600–0x77FF,
+  work RAM 0x7800–0x7BFF, ROM 0xC000–0xFFFF), a simplified LH5810 (registers + INT flag,
+  ITA keyboard matrix read through DDA), and the 156×7 LCD mapping from
+  `Lcdc_pc1500.cpp`.
+- Keys reuse the G850V key codes; PC-1500 function keys F1–F6 are temporarily mapped
+  to the G850V Fn-layer codes (`SIN/COS/TAN/LN/LOG/SQR`).
+- Config: `machine=<id>` and `rom_<id>=<path>` per machine (the old `rom_path=` key is
+  still accepted and treated as the G850V slot). `--machine <id>` selects a machine at
+  start-up; `--menu machine|mdetail|mconfirm|mromhelp` renders the UI pages headlessly.
+- The LCD view fits any machine's dot matrix into the 288×96 LCD area (integer scale
+  when ≥2× fits, else a fractional aspect-preserving fit so the 156×7 PC-1500 line is
+  readable).
+- The other five screenshot models are visible in the `MACHINE` list as `SOON` with
+  their CPU/LCD/ROM details; their CPU cores (CT6834, LH5803, SC62015, TinyBasic,
+  HD61700) are not yet ported into this Qt-free build.
+
 ## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
 
 Port 0x1F now carries `key_break_`, `MT_IN` (XIN), `ACK` and `D_IN`; port 0x62 returns
@@ -46,7 +83,8 @@ Firmware details:
 
 ## Deferred from PockEmul
 
-- PockEmul's other calculator models (this app is PC-G850V only).
+- PockEmul's remaining calculator models: X-07, PC-1600, PC-E500, PC-1211, PB-1000
+  (listed as `SOON` in the MACHINE menu; see `docs/ROADMAP-OTHER-MODELS.md`).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
 ## Layout
@@ -128,6 +166,9 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.3.0: G850V `--selftest` still ALL PASSED; PC-1500 headless boot from `SYS1500.ROM`
+  shows `NEW0? :CHECK`; the MACHINE list / detail / confirm / ROM-help pages render as
+  designed (`--menu machine|mdetail|mconfirm|mromhelp`).
 - v0.2.0 peripheral tests: CE-126P protocol unit test (XOUT/ACK/BUSY handshake, device
   codes 0x0F → 0x20, text output, CR/control handling, feed, clearPaper), CE-152 WAV
   record/load/play/eject unit test, and real-ROM end-to-end: `LPRINT 1+2` prints `3.` to
@@ -159,7 +200,16 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   (`UI_SET_KEYBIT`), otherwise the kernel silently drops the event; and the app needs
   ~5 s after exec before it polls the keyboard, so injectors should wait for the main
   loop before tapping keys.
-- Captured live frames (320x170): `docs/screenshots/device/dev_1_boot.png` ...
+- v0.3.0 live run (installed `pockemul-zero_0.3.0_arm64.deb`, the saved `machine=`
+  config migrates from the legacy `rom_path=` key to `rom_g850v=`): `Ctrl+L` opens the
+  MACHINE list (PC-G850V ACTIVE, PC-1500 READY, others SOON), DOWN×3 + Enter opens the
+  PC-1500 detail page, Enter opens the SWITCH MACHINE dialog (default focus CANCEL),
+  LEFT + Enter switches to PC-1500 (config now `machine=pc1500`), the LCD shows
+  `NEW0? :CHECK`; `Fn+HOME` (CL) then `NEW0` + Enter enters BASIC and `PRINT 1+2` +
+  Enter prints `3`. APPLaunch service is restored active after the run.
+- Captured live frames (320x170): `docs/screenshots/device/v3_0_machine_list.png`,
+  `v3_1_machine_detail_pc1500.png`, `v3_2_switch_confirm.png`, `v3_3_pc1500_boot.png`,
+  `v3_4_pc1500_print3.png` (v0.3.0); `dev_1_boot.png` ...
   `dev_6_exit_progress.png` (v0.1.0), and `v2_0_keyboard_LP.png`,
   `v2_1_basic_lprint.png`, `v2_2_devices_menu.png`, `v2_3_paper_print3.png`,
   `v2_4_tape_recording.png`, `v2_5_tape_files.png`, `v2_6_tape_playing.png`,

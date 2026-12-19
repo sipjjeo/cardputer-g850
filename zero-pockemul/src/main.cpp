@@ -14,6 +14,7 @@
 #include <cerrno>
 #include <ctime>
 #include <string>
+#include <map>
 #include <vector>
 #include <dirent.h>
 #include <fcntl.h>
@@ -37,6 +38,7 @@
 #include "core/g850.h"
 #include "core/periph.h"
 #include "core/ce126_font.h"
+#include "core/vm.h"
 
 #define PZ_FW_VERSION "V0.2.0"
 
@@ -163,9 +165,9 @@ static const char *SPEED_VALUE[5] = {"1.00X", "1.50X", "2.00X", "3.00X", "5.00X"
 static const char *SCALE_LABELS[3] = {"FIT 2X", "WIDE 2.22X", "1X"};
 static const char *SCALE_GEOM[3] = {"FIT2X (16,37) 288X96", "WIDE (0,31) 320X107", "1X (88,61) 144X48"};
 
-static const char *ROOT_ITEMS[9] = {"ROM FILE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "DEVICES", "SYSTEM", "ABOUT"};
+static const char *ROOT_ITEMS[9] = {"MACHINE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "DEVICES", "SYSTEM", "ABOUT"};
 static const char *ROOT_DETAIL[9][8] = {
-    {"SELECT ROM IMAGE", "SCAN DIRS:", " ~/.local/share/pockemul-zero", " /media/*/ (SD CARD)", " SHARE/pockemul-zero/ROM", "CHECK 16KB ALIGNED", "SIZE 0x4000..0x60000", nullptr},
+    {"SELECT MACHINE + ROM", "PC-G850V PC-1500 PC-1600", "X-07 PC-E500 PC-1211 PB-1000", "PER-MACHINE ROM SLOT", "SWITCH = COLD BOOT", "ENTER TO OPEN", nullptr, nullptr},
     {"LCD THEME + PLASTIC", "6 SCREEN THEMES", "3 PLASTIC FINISHES", "LIVE PREVIEW", "ENTER TO OPEN", nullptr, nullptr, nullptr},
     {"LCD SCALE", " FIT 2X / WIDE / 1X", "LCD STRIPES  ON/OFF", "GRID 10PX (DEBUG)", nullptr, nullptr, nullptr, nullptr},
     {"LAYER CHEATSHEET", "BASE SYM FN ALT CTRL", "L/R SWITCH TAB", "READ ONLY", nullptr, nullptr, nullptr, nullptr},
@@ -204,8 +206,8 @@ static const char *MENU_LEGEND_KEYMAP = "L/R SWITCH TAB  ESC BACK";
 static const char *MENU_LEGEND_QUIT = "L/R CHOOSE  OK CONFIRM  ESC CANCEL";
 static const char *MENU_LEGEND_ABOUT = "ESC BACK";
 
-enum Page { P_ROOT = 0, P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_PAPER, P_TAPES, P_SYSTEM, P_ABOUT, P_QUIT };
-static const int ROOT_PAGES[9] = {P_ROM, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_SYSTEM, P_ABOUT};
+enum Page { P_ROOT = 0, P_MACH, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_PAPER, P_TAPES, P_SYSTEM, P_ABOUT, P_QUIT, P_MDETAIL, P_MCONFIRM, P_MROMHELP };
+static const int ROOT_PAGES[9] = {P_MACH, P_THEME, P_DISPLAY, P_KEYMAP, P_SPEED, P_AUDIO, P_DEVICES, P_SYSTEM, P_ABOUT};
 
 // Peripheral menu (CE-126P printer + CE-152 tape deck)
 static const int DEV_ITEMS = 8;
@@ -231,6 +233,7 @@ struct MenuState {
     int sel = 0;
     int tab = 0;
     int quitSel = 0;
+    int machPick = 0; // machine index held by detail/confirm/rom-help pages
 };
 struct State {
     int theme = 0;
@@ -252,6 +255,8 @@ struct State {
     int escProgress = -1;
     int paperScroll = 0; // first visible printer line
     int devSel = 0;
+    int machBack = P_MACH; // page ESC returns to from P_MROMHELP
+    int machPick = 0;      // machine index in confirm/detail/help
 };
 static State st;
 
@@ -272,6 +277,11 @@ static void toast(const char *fmt, ...) {
 static std::string g_confPath;
 static std::string g_dataDir;
 static std::string g_romPathArg;
+static std::string g_machineArg;                        // --machine <id> / config machine=
+static std::map<std::string, std::string> g_romSlots;   // rom_<id>= <path>
+struct MachineDef;
+static const MachineDef *curMachine = nullptr;
+static const char *curMachineId();
 static std::string g_evdevArg;
 static std::string g_fbArg = "auto";
 static std::string g_outArg;
@@ -298,8 +308,8 @@ static void saveConfig() {
     fprintf(f, "theme=%d\nplastic=%d\nscale=%d\nstripes=%d\ngrid=%d\nspeed=%d\n", st.theme, st.plastic, st.scale,
             st.stripes ? 1 : 0, st.grid ? 1 : 0, st.speedIdx);
     fprintf(f, "mute=%d\nvolume=%d\nbeep=%d\n", st.muted ? 1 : 0, st.volume, st.beep ? 1 : 0);
-    if (romIdx >= 0 && romIdx < (int)roms.size()) fprintf(f, "rom_path=%s\n", roms[romIdx].path.c_str());
-    else if (!g_romPathArg.empty()) fprintf(f, "rom_path=%s\n", g_romPathArg.c_str());
+    if (const char *mid = curMachineId()) fprintf(f, "machine=%s\n", mid);
+    for (auto &kv : g_romSlots) if (!kv.second.empty()) fprintf(f, "rom_%s=%s\n", kv.first.c_str(), kv.second.c_str());
     fclose(f);
     rename(tmp.c_str(), g_confPath.c_str());
 }
@@ -324,7 +334,13 @@ static void loadConfig() {
         else if (!strcmp(k, "mute")) st.muted = atoi(v) != 0;
         else if (!strcmp(k, "volume")) st.volume = atoi(v);
         else if (!strcmp(k, "beep")) st.beep = atoi(v) != 0;
-        else if (!strcmp(k, "rom_path")) g_romPathArg = v;
+        else if (!strcmp(k, "machine")) { if (g_machineArg.empty()) g_machineArg = v; }
+        else if (!strncmp(k, "rom_", 4)) {
+            std::string id = k + 4;
+            if (id == "path") { // legacy single-slot key: belongs to the G850V
+                if (g_romSlots.find("g850v") == g_romSlots.end()) g_romSlots["g850v"] = v;
+            } else g_romSlots[id] = v;
+        }
     }
     fclose(f);
     st.theme = ((st.theme % THEME_COUNT) + THEME_COUNT) % THEME_COUNT;
@@ -335,6 +351,8 @@ static void loadConfig() {
 }
 
 // ----------------------------------------------------------------- machine ----
+// Multi-machine framework: exactly one pz::Vm is active; the machine table below
+// drives both the selection UI and the loader.
 static g850::Machine machine;
 static g850::Peripherals periph;
 static bool machineReady = false;
@@ -342,7 +360,7 @@ static char loadedRomName[64] = "";
 static long loadedRomSize = 0;
 static int loadedRomBanks = 0;
 static uint32_t loadedRomHash = 0;
-static uint8_t lcdDots[g850::Machine::Width * g850::Machine::MaxHeight];
+static uint8_t lcdDots[240 * 64];
 
 static int validRomSize(long sz) {
     if (sz < 0x4000 || sz > 0x60000) return -1;
@@ -368,22 +386,125 @@ static bool readWholeFile(const std::string &path, std::vector<uint8_t> &out) {
     fclose(f);
     return got == out.size();
 }
-static int loadRomFile(const std::string &path) {
+
+// Adapter that exposes the original PC-G850V core through the pz::Vm interface.
+struct G850Adapter : public pz::Vm {
+    const char *id() const override { return "g850v"; }
+    bool load(const uint8_t *rom, size_t size) override {
+        periph.reset();
+        machine.setBus(&periph);
+        if (!machine.init(g850::Kind::G850, rom, size)) return false;
+        machine.boot();
+        return true;
+    }
+    void reset() override { machine.release_keys(); machine.boot(); }
+    void run(uint32_t cycles) override { machine.run(cycles); }
+    void key(int gk, bool down) override { machine.key(gk, down); }
+    void releaseKeys() override { machine.release_keys(); }
+    void pixels(uint8_t *out) const override { machine.pixels(out); }
+    int width() const override { return g850::Machine::Width; }
+    int height() const override { return g850::Machine::MaxHeight; }
+    int clockHz() const override { return 8000000; }
+    int romBanks() const override { return machine.rom_banks(); }
+    uint32_t romHash() const override { return machine.rom_hash(); }
+};
+static G850Adapter g850Vm;
+static pz::Vm *vm = nullptr;
+
+struct MachineDef {
+    const char *id;      // config key "machine=", also rom slot "rom_<id>="
+    const char *brand;   // SHARP / CANON / CASIO
+    const char *name;    // display name
+    const char *tag;     // top-left HUD tag (<= 6 chars)
+    const char *cpu;
+    const char *lcd;     // WxH dots
+    const char *romFile; // expected ROM file name
+    const char *romInfo; // expected image description
+    const char *d1, *d2; // detail page description lines
+    const char *romKey;  // lowercase keyword used to match ROM file names
+    bool ported;         // implemented in this build
+    pz::Vm *(*create)(); // nullptr -> built-in G850 adapter
+};
+static const MachineDef MACHINES[] = {
+    {"g850v", "SHARP", "PC-G850V", "G850V", "Z80", "144x48", "PC-G850V.ROM", "360448 B - 22 BANKS",
+     "BASIC / C / CASL / Z80 ASM", "CE-126P + CE-152 READY", "g850", true, nullptr},
+    {"x07", "CANON", "X-07", "X-07", "Z80", "120x32", "X-07.ROM", "20480 B - 20 KB",
+     "BASIC / ASSEMBLER / CALC", "Z80 + CT6834 LCD CTRL", "x07", false, nullptr},
+    {"pc1600", "SHARP", "PC-1600", "PC1600", "LH5803+Z80", "156x32", "PC-1600.ROM", "MULTI ROM BANK SET",
+     "DUAL CPU POCKET COMPUTER", "156x32 DOT LCD", "1600", false, nullptr},
+    {"pc1500", "SHARP", "PC-1500", "PC1500", "LH5801", "156x7", "SYS1500.ROM", "16384 B - 16 KB",
+     "LH5801 1.3 MHZ / BASIC", "1 LINE 26 CHAR LCD", "1500", true, pz::createPc1500Vm},
+    {"pce500", "SHARP", "PC-E500", "PE500", "SC62015", "240x64", "PC-E500.ROM", "262144 B - 8 BANKS",
+     "E500 / E500S / E550 SERIES", "240x64 DOT LCD", "e500", false, nullptr},
+    {"pc1211", "SHARP", "PC-1211", "PC1211", "TINY BASIC", "156x7", "PC-1211.ROM", "BASIC SIMULATOR",
+     "TINY BASIC SIMULATOR", "24 CHAR 1 LINE LCD", "1211", false, nullptr},
+    {"pb1000", "CASIO", "PB-1000", "PB1000", "HD61700", "156x32", "PB-1000.ROM", "ROM0 6K + ROM1 32K",
+     "CASIO PB-1000 (NOT SHARP)", "HD61700 / BASIC", "pb1000", false, nullptr},
+};
+static const int MACHINE_COUNT = (int)(sizeof(MACHINES) / sizeof(MACHINES[0]));
+static const char *curMachineId() { return curMachine ? curMachine->id : nullptr; }
+
+static bool nameHasKey(const std::string &name, const char *key) {
+    std::string a = name;
+    for (auto &c : a) c = (char)tolower((unsigned char)c);
+    return a.find(key) != std::string::npos;
+}
+static bool romFits(const MachineDef &d, long size) {
+    if (!strcmp(d.id, "g850v")) return validRomSize(size) > 0;
+    if (!strcmp(d.id, "pc1500")) return size == 0x4000;
+    return false;
+}
+static int machineIndex(const char *id) {
+    for (int i = 0; i < MACHINE_COUNT; i++) if (!strcmp(MACHINES[i].id, id)) return i;
+    return -1;
+}
+static std::string bestRomFor(const MachineDef &d) {
+    if (!d.ported) return "";
+    // 1) explicit slot (config rom_<id>= / previous switch), if still valid
+    auto it = g_romSlots.find(d.id);
+    if (it != g_romSlots.end() && !it->second.empty()) {
+        struct stat sb;
+        if (stat(it->second.c_str(), &sb) == 0 && S_ISREG(sb.st_mode) && romFits(d, (long)sb.st_size)) return it->second;
+    }
+    // 2) scanned ROMs: filename keyword match beats size-only fallback
+    std::string best;
+    int bestScore = 0;
+    for (const RomEntry &r : roms) {
+        if (!romFits(d, r.size)) continue;
+        int sc = nameHasKey(r.name, d.romKey) ? 10 : 1;
+        if (sc > bestScore) { bestScore = sc; best = r.path; }
+    }
+    return best;
+}
+static void releaseVm() {
+    if (vm && vm != &g850Vm) delete vm;
+    vm = nullptr;
+    machineReady = false;
+}
+static int activateMachine(const MachineDef &def, const std::string &romPath) {
+    releaseVm();
+    curMachine = &def;
+    loadedRomName[0] = 0; loadedRomSize = 0; loadedRomBanks = 0; loadedRomHash = 0;
+    if (!def.ported) return 0; // SOON machine: selected but nothing to boot
     std::vector<uint8_t> buf;
-    if (!readWholeFile(path, buf)) return -1;
-    int banks = validRomSize((long)buf.size());
-    if (banks < 0) return -1;
-    periph.reset();
-    machine.setBus(&periph);
-    if (!machine.init(g850::Kind::G850, buf.data(), buf.size())) return -1;
-    machine.boot();
+    if (romPath.empty() || !readWholeFile(romPath, buf)) return -1;
+    if (!romFits(def, (long)buf.size())) return -1;
+    pz::Vm *nv = def.create ? def.create() : &g850Vm;
+    if (!nv->load(buf.data(), buf.size())) {
+        if (nv != &g850Vm) delete nv;
+        return -1;
+    }
+    vm = nv;
     machineReady = true;
     loadedRomSize = (long)buf.size();
-    loadedRomBanks = machine.rom_banks();
-    loadedRomHash = machine.rom_hash();
-    const char *base = strrchr(path.c_str(), '/');
-    base = base ? base + 1 : path.c_str();
+    loadedRomBanks = nv->romBanks();
+    loadedRomHash = nv->romHash();
+    const char *base = strrchr(romPath.c_str(), '/');
+    base = base ? base + 1 : romPath.c_str();
     snprintf(loadedRomName, sizeof loadedRomName, "%s", base);
+    g_romSlots[def.id] = romPath;
+    romIdx = -1;
+    for (size_t i = 0; i < roms.size(); i++) if (roms[i].path == romPath) { romIdx = (int)i; break; }
     return 0;
 }
 
@@ -575,19 +696,83 @@ static void openMenu(int page = P_ROOT) {
     st.menu.sel = 0;
     st.menu.tab = 0;
     st.menu.quitSel = 0;
-    if (page == P_ROM) {
+    if (page == P_MACH) {
         scanRoms(true);
         st.menu.sel = 0;
+        for (int i = 0; i < MACHINE_COUNT; i++) if (&MACHINES[i] == curMachine) st.menu.sel = i;
+        st.menu.machPick = st.menu.sel;
     } else if (page == P_THEME) {
         st.menu.sel = st.theme;
     } else if (page == P_SPEED) {
         st.menu.sel = st.speedIdx;
     }
-    if (machineReady) machine.release_keys();
+    if (machineReady && vm) vm->releaseKeys();
 }
 static void closeMenu() {
     st.menu.open = false;
-    if (machineReady) machine.release_keys();
+    if (machineReady && vm) vm->releaseKeys();
+}
+
+// ----------------------------------------------------------------- machine selection UI ----
+enum { MS_SOON = 0, MS_NOROM, MS_READY, MS_ACTIVE };
+static const RGB MS_OK = 0x62e08a;
+static const RGB MS_WARN = 0xf2b544;
+static const RGB MS_OFF = 0x8a97a8;
+
+static int machState(const MachineDef &d, std::string *romOut = nullptr) {
+    std::string rp = bestRomFor(d);
+    if (romOut) *romOut = rp;
+    if (!d.ported) return MS_SOON;
+    if (curMachine == &d && machineReady) return MS_ACTIVE;
+    return rp.empty() ? MS_NOROM : MS_READY;
+}
+static const char *machStateLabel(int stt) {
+    switch (stt) {
+    case MS_ACTIVE: return "* ACTIVE";
+    case MS_READY: return "* READY";
+    case MS_NOROM: return "o NO ROM";
+    default: return "- SOON";
+    }
+}
+static void goRomHelp(int fromPage) {
+    st.machBack = fromPage;
+    st.menu.page = P_MROMHELP;
+    st.menu.sel = 0;
+}
+static void rescanForMachine() {
+    scanRoms(true);
+    if (curMachine && curMachine->ported && !machineReady) {
+        std::string rp = bestRomFor(*curMachine);
+        if (!rp.empty() && activateMachine(*curMachine, rp) == 0) {
+            toast("ROM FOUND: %.16s", loadedRomName);
+            saveConfig();
+            st.menu.open = false;
+            return;
+        }
+    }
+    toast("RESCAN: NO ROM");
+}
+static void confirmSwitch(int idx) {
+    if (idx < 0 || idx >= MACHINE_COUNT) return;
+    const MachineDef &d = MACHINES[idx];
+    std::string rp = bestRomFor(d);
+    if (rp.empty()) {
+        // Switch identity, stop the old VM, and guide the user to the ROM help page.
+        releaseVm();
+        curMachine = &d;
+        loadedRomName[0] = 0; loadedRomSize = 0; loadedRomBanks = 0; loadedRomHash = 0; romIdx = -1;
+        saveConfig();
+        goRomHelp(P_MDETAIL);
+        return;
+    }
+    if (activateMachine(d, rp) == 0) {
+        saveConfig();
+        toast("SWITCHED: %.16s", d.name);
+        st.menu.open = false;
+    } else {
+        toast("LOAD FAILED");
+        goRomHelp(P_MDETAIL);
+    }
 }
 static std::string tapeDir() {
     // Always a user-writable location: the deb installs its data dir read-only under /usr/share/APPLaunch.
@@ -667,6 +852,9 @@ static void menuEsc() {
     if (st.menu.page == P_PAPER) { st.menu.page = P_DEVICES; st.menu.sel = 0; st.devSel = 0; return; }
     if (st.menu.page == P_TAPES) { st.menu.page = P_DEVICES; st.menu.sel = 3; st.devSel = 3; return; }
     if (st.menu.page == P_DEVICES) { st.menu.page = P_ROOT; st.menu.sel = 6; return; }
+    if (st.menu.page == P_MCONFIRM) { st.menu.page = P_MDETAIL; st.menu.sel = st.menu.machPick; return; }
+    if (st.menu.page == P_MDETAIL) { st.menu.page = P_MACH; st.menu.sel = st.menu.machPick; return; }
+    if (st.menu.page == P_MROMHELP) { st.menu.page = st.machBack; st.menu.sel = st.menu.machPick; return; }
     st.menu.page = P_ROOT;
     st.menu.sel = 0;
 }
@@ -718,9 +906,9 @@ static void audioAction(int delta) {
 }
 static void screenshotAndToast(); // fwd
 static void doSoftReset() {
-    if (!machineReady) { toast("NO ROM"); return; }
-    machine.release_keys();
-    machine.boot();
+    if (!machineReady || !vm) { toast("NO ROM"); return; }
+    vm->releaseKeys();
+    vm->reset();
     toast("SOFT RESET");
 }
 static void releaseAllKeys();
@@ -736,10 +924,11 @@ static void enterRootItem() {
     int p = ROOT_PAGES[st.menu.sel];
     st.menu.page = p;
     st.menu.tab = 0;
-    if (p == P_ROM) {
+    if (p == P_MACH) {
         scanRoms(true);
         st.menu.sel = 0;
-        if (romIdx >= 0 && romIdx < (int)roms.size()) st.menu.sel = romIdx;
+        for (int i = 0; i < MACHINE_COUNT; i++) if (&MACHINES[i] == curMachine) st.menu.sel = i;
+        st.menu.machPick = st.menu.sel;
     } else if (p == P_THEME) {
         st.menu.sel = st.theme;
     } else if (p == P_SPEED) {
@@ -757,7 +946,7 @@ static bool g_running = true;
 static int listSizeForPage(int page) {
     switch (page) {
     case P_ROOT: return 9;
-    case P_ROM: return (int)roms.size();
+    case P_MACH: return MACHINE_COUNT;
     case P_THEME: return 9;
     case P_DISPLAY: return 3;
     case P_SPEED: return 6;
@@ -776,6 +965,12 @@ static void menuMove(int dir) { // 0 up, 1 down, 2 left, 3 right
         if (dir <= 1 || dir >= 2) M.quitSel = 1 - M.quitSel;
         return;
     }
+    if (p == P_MDETAIL) {
+        if (dir == 0) { M.sel = (M.sel - 1 + MACHINE_COUNT) % MACHINE_COUNT; M.machPick = M.sel; }
+        else if (dir == 1) { M.sel = (M.sel + 1) % MACHINE_COUNT; M.machPick = M.sel; }
+        return;
+    }
+    if (p == P_MCONFIRM) { if (dir <= 1 || dir >= 2) M.quitSel = 1 - M.quitSel; return; }
     if (p == P_PAPER) {
         if (dir == 0) st.paperScroll = std::max(0, st.paperScroll - 1);
         else if (dir == 1) st.paperScroll++;
@@ -810,16 +1005,26 @@ static void menuEnter() {
     auto &M = st.menu;
     switch (M.page) {
     case P_ROOT: enterRootItem(); break;
-    case P_ROM:
-        if (M.sel >= 0 && M.sel < (int)roms.size()) {
-            int rc = loadRomFile(roms[M.sel].path);
-            if (rc == 0) {
-                romIdx = M.sel;
-                toast("ROM LOADED: %.24s", roms[M.sel].name.c_str());
-            } else {
-                toast("ROM LOAD FAILED");
-            }
-        } else toast("NO ROM SELECTED");
+    case P_MACH:
+        if (M.sel >= 0 && M.sel < MACHINE_COUNT) {
+            M.machPick = M.sel;
+            M.page = P_MDETAIL;
+        }
+        break;
+    case P_MDETAIL: {
+        const MachineDef &d = MACHINES[M.machPick];
+        if (!d.ported) { toast("SOON: NOT IN THIS BUILD"); break; }
+        if (curMachine == &d && machineReady) { toast("ALREADY ACTIVE"); break; }
+        M.quitSel = 1; // default focus = CANCEL
+        M.page = P_MCONFIRM;
+        break;
+    }
+    case P_MCONFIRM:
+        if (M.quitSel == 0) confirmSwitch(M.machPick);
+        else { M.page = P_MDETAIL; M.sel = M.machPick; }
+        break;
+    case P_MROMHELP:
+        rescanForMachine();
         break;
     case P_THEME: applyThemeSel(); break;
     case P_DISPLAY: displayToggle(1); break;
@@ -858,6 +1063,7 @@ static void menuKey(int code) {
     else if (code == KEY_RIGHT) menuMove(3);
     else if (code == KEY_ENTER || code == KEY_KPENTER) menuEnter();
     else if (code == KEY_ESC) menuEsc();
+    else if (code == KEY_R && st.menu.page == P_MROMHELP) rescanForMachine();
 }
 
 // ----------------------------------------------------------------- rendering ----
@@ -906,6 +1112,32 @@ static void drawMenuOverlay() {
         return;
     }
 
+    if (M.page == P_MCONFIRM) {
+        const MachineDef &d = MACHINES[std::min(std::max(M.machPick, 0), MACHINE_COUNT - 1)];
+        fillRect(36, 40, 248, 90, DIALOG_BG);
+        frameRect(36, 40, 248, 90, T.accent);
+        bool isCur = (curMachine == &d);
+        drawText(isCur ? "REBOOT MACHINE" : "SWITCH MACHINE", 50, 50, T.accent, 1);
+        drawText(d.name, 50, 64, UI_TEXT, 1);
+        std::string rp;
+        machState(d, &rp);
+        const char *rb = strrchr(rp.c_str(), '/');
+        rb = rb ? rb + 1 : rp.c_str();
+        char rline[48];
+        snprintf(rline, sizeof rline, "ROM: %.28s", rb[0] ? rb : "-");
+        drawText(rline, 50, 76, UI_DIM, 1);
+        drawText("RAM DATA WILL BE LOST.", 50, 88, UI_DIM, 1);
+        int bx[2] = {60, 168}, bw = 88, by = 103, bh = 16;
+        for (int i = 0; i < 2; i++) {
+            bool on = (M.quitSel == i);
+            fillRect(bx[i], by, bw, bh, on ? T.accent : BTN_BG);
+            frameRect(bx[i], by, bw, bh, on ? T.accent : T.dim);
+            const char *lbl = i == 0 ? "OK" : "CANCEL";
+            drawText(lbl, bx[i] + iround((bw - textW(lbl, 1)) / 2.0), by + 5, on ? DARK_TEXT : UI_TEXT, 1);
+        }
+        return;
+    }
+
     fillRect(6, 26, 308, 118, PANEL_BG);
     frameRect(6, 26, 308, 118, T.dim);
 
@@ -926,46 +1158,74 @@ static void drawMenuOverlay() {
         return;
     }
 
-    if (M.page == P_ROM) {
-        drawText("ROM FILE", 12, 32, T.accent, 1);
+    if (M.page == P_MACH) {
+        drawText("MACHINE", 12, 32, T.accent, 1);
+        int ported = 0;
+        for (int i = 0; i < MACHINE_COUNT; i++) if (MACHINES[i].ported) ported++;
+        char cnt[24];
+        snprintf(cnt, sizeof cnt, "%d PORTED", ported);
+        drawRight(cnt, 306, 32, UI_DIM, 1);
         fillRect(10, 42, 300, 1, T.dim);
-        int n = (int)roms.size();
-        if (n == 0) {
-            drawText("NO ROM FOUND", 14, 54, T.accent, 1);
-            drawText("PUT .ROM IN ONE OF:", 14, 70, UI_DIM, 1);
-            drawText(" ~/.local/share/pockemul-zero/", 14, 81, UI_TEXT, 1);
-            drawText(" /media/*/ (SD CARD)", 14, 92, UI_TEXT, 1);
-            drawText(" SHARE/pockemul-zero/ROM", 14, 103, UI_TEXT, 1);
-            drawText("CTRL+L OR RE-ENTER: RESCAN", 14, 118, UI_DIM, 1);
-        } else {
-            int show = std::min(n, 3);
-            int first = 0;
-            if (M.sel >= show) first = M.sel - show + 1;
-            for (int r = 0; r < show && first + r < n; r++) {
-                int idx = first + r;
-                const RomEntry &re = roms[idx];
-                int ry = 52 + r * 15;
-                bool sel = (idx == M.sel);
-                if (sel) fillRect(10, ry - 2, 300, 12, T.accent);
-                RGB c1 = sel ? DARK_TEXT : UI_TEXT;
-                drawText(re.name.c_str(), 14, ry, c1, 1);
-                char szbuf[16], bkbuf[16];
-                snprintf(szbuf, sizeof szbuf, "%ldKB", re.size / 1024);
-                snprintf(bkbuf, sizeof bkbuf, "%dBNK", re.banks);
-                drawText(szbuf, 158, ry, c1, 1);
-                drawText(bkbuf, 206, ry, c1, 1);
-                drawText("OK", 282, ry, sel ? DARK_TEXT : T.accent, 1);
-            }
-            const RomEntry &rd = roms[std::min(std::max(M.sel, 0), n - 1)];
-            int dy = 52 + std::min(n, 3) * 15 + 8;
-            char l1[48], l2[48];
-            snprintf(l1, sizeof l1, "SIZE: %ldKB  BANKS: %d", rd.size / 1024, rd.banks);
-            snprintf(l2, sizeof l2, "HASH: %08X", (unsigned)rd.fileHash);
-            drawText(l1, 14, dy, UI_TEXT, 1);
-            drawText(l2, 14, dy + 11, UI_TEXT, 1);
-            drawText("PATH: ~/.local/share/...", 14, dy + 22, UI_DIM, 1);
-            drawText("ENTER: LOAD + COLD RESET", 14, dy + 33, UI_DIM, 1);
+        for (int i = 0; i < MACHINE_COUNT; i++) {
+            const MachineDef &d = MACHINES[i];
+            int ry = 50 + i * 13;
+            bool sel = (i == M.sel);
+            if (sel) fillRect(10, ry - 3, 300, 12, T.accent);
+            RGB c1 = sel ? DARK_TEXT : UI_TEXT;
+            drawText(d.name, 14, ry, c1, 1);
+            drawText(d.cpu, 146, ry, sel ? DARK_TEXT : UI_DIM, 1);
+            int stt = machState(d);
+            RGB sc = sel ? DARK_TEXT : (stt == MS_SOON ? MS_OFF : (stt == MS_NOROM ? MS_WARN : MS_OK));
+            drawRight(machStateLabel(stt), 306, ry, sc, 1);
         }
+        return;
+    }
+
+    if (M.page == P_MDETAIL) {
+        const MachineDef &d = MACHINES[std::min(std::max(M.sel, 0), MACHINE_COUNT - 1)];
+        drawText("MACHINE DETAIL", 12, 32, T.accent, 1);
+        drawRight(d.brand, 306, 32, UI_DIM, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        std::string rp;
+        int stt = machState(d, &rp);
+        drawText(d.name, 14, 48, UI_TEXT, 1);
+        drawRight(machStateLabel(stt), 306, 48, stt == MS_SOON ? MS_OFF : (stt == MS_NOROM ? MS_WARN : MS_OK), 1);
+        char l1[64];
+        snprintf(l1, sizeof l1, "CPU %s  LCD %s", d.cpu, d.lcd);
+        drawText(l1, 14, 61, UI_DIM, 1);
+        snprintf(l1, sizeof l1, "ROM %s", d.romFile);
+        drawText(l1, 14, 72, UI_DIM, 1);
+        drawText(d.romInfo, 14, 83, UI_DIM, 1);
+        drawText(d.d1, 14, 97, UI_TEXT, 1);
+        drawText(d.d2, 14, 108, UI_TEXT, 1);
+        if (stt == MS_SOON) drawText("PLANNED - NOT IN THIS BUILD", 14, 126, MS_OFF, 1);
+        else {
+            const char *rb = strrchr(rp.c_str(), '/');
+            rb = rb ? rb + 1 : rp.c_str();
+            char l2[64];
+            snprintf(l2, sizeof l2, "IMG %.28s", rb[0] ? rb : "(NONE)");
+            drawText(l2, 14, 126, UI_DIM, 1);
+        }
+        return;
+    }
+
+    if (M.page == P_MROMHELP) {
+        const MachineDef &d = MACHINES[std::min(std::max(M.machPick, 0), MACHINE_COUNT - 1)];
+        char hdr[48];
+        snprintf(hdr, sizeof hdr, "%s - ROM NOT FOUND", d.name);
+        drawText(hdr, 12, 32, T.accent, 1);
+        fillRect(10, 42, 300, 1, T.dim);
+        char l1[72];
+        snprintf(l1, sizeof l1, "CPU %s  LCD %s", d.cpu, d.lcd);
+        drawText(l1, 14, 48, UI_DIM, 1);
+        snprintf(l1, sizeof l1, "FILE %s", d.romFile);
+        drawText(l1, 14, 60, UI_TEXT, 1);
+        snprintf(l1, sizeof l1, "SIZE %s", d.romInfo);
+        drawText(l1, 14, 72, UI_TEXT, 1);
+        drawText("PUT FILE IN:", 14, 88, UI_DIM, 1);
+        drawText(" ~/.local/share/pockemul-zero/", 14, 99, UI_TEXT, 1);
+        drawText(" /media/*/ (SD CARD)", 14, 110, UI_TEXT, 1);
+        drawText("R: RESCAN ROMS", 14, 126, UI_DIM, 1);
         return;
     }
 
@@ -1201,6 +1461,14 @@ static const char *menuLegend() {
     case P_KEYMAP: return MENU_LEGEND_KEYMAP;
     case P_QUIT: return MENU_LEGEND_QUIT;
     case P_ABOUT: return MENU_LEGEND_ABOUT;
+    case P_MACH: return "UP/DOWN MOVE  OK DETAILS  ESC BACK";
+    case P_MCONFIRM: return "L/R CHOOSE  OK CONFIRM  ESC CANCEL";
+    case P_MDETAIL: {
+        if (st.menu.sel >= 0 && st.menu.sel < MACHINE_COUNT && !MACHINES[st.menu.sel].ported)
+            return "PLANNED - READ ONLY  UP/DOWN  ESC BACK";
+        return "ENTER SWITCH  UP/DOWN MOVE  ESC BACK";
+    }
+    case P_MROMHELP: return "R RESCAN   ESC BACK";
     case P_PAPER: return "UP/DOWN SCROLL  L/R PAGE  ESC BACK";
     default: return MENU_LEGEND_LIST;
     }
@@ -1208,40 +1476,63 @@ static const char *menuLegend() {
 
 static void drawLcd(const Theme &T, const Geo &g) {
     fillRect(g.lx, g.ly, g.lw, g.lh, T.lcdBg);
-    if (machineReady) {
-        machine.pixels(lcdDots);
-        int xs[144], ws[144], ys[48], hs[48];
+    if (machineReady && vm) {
+        int w = std::min(240, vm->width()), h = std::min(64, vm->height());
+        if (w < 1 || h < 1) return;
+        vm->pixels(lcdDots);
+        static int xs[240], ws[240], ys[64], hs[64];
         if (st.scale == 0) {
-            for (int dx = 0; dx < 144; dx++) { xs[dx] = g.lx + dx * 2; ws[dx] = 2; }
-            for (int dy = 0; dy < 48; dy++) { ys[dy] = g.ly + dy * 2; hs[dy] = 2; }
+            // FIT: integer scale when >= 2x fits (pixel-perfect), otherwise
+            // a fractional aspect-preserving fit so 1-line LCDs stay readable
+            int sc = std::min(g.lw / w, g.lh / h);
+            if (sc >= 2) {
+                int ox = g.lx + (g.lw - w * sc) / 2;
+                int oy = g.ly + (g.lh - h * sc) / 2;
+                for (int dx = 0; dx < w; dx++) { xs[dx] = ox + dx * sc; ws[dx] = sc; }
+                for (int dy = 0; dy < h; dy++) { ys[dy] = oy + dy * sc; hs[dy] = sc; }
+            } else {
+                double fs = std::min((double)g.lw / w, (double)g.lh / h);
+                int tw = std::max(1, (int)(w * fs + 0.5)), th = std::max(1, (int)(h * fs + 0.5));
+                int ox = g.lx + (g.lw - tw) / 2, oy = g.ly + (g.lh - th) / 2;
+                for (int dx = 0; dx < w; dx++) {
+                    int a = (dx * tw) / w, b = ((dx + 1) * tw) / w;
+                    xs[dx] = ox + a; ws[dx] = std::max(1, b - a);
+                }
+                for (int dy = 0; dy < h; dy++) {
+                    int a = (dy * th) / h, b = ((dy + 1) * th) / h;
+                    ys[dy] = oy + a; hs[dy] = std::max(1, b - a);
+                }
+            }
         } else if (st.scale == 2) {
-            for (int dx = 0; dx < 144; dx++) { xs[dx] = g.lx + dx; ws[dx] = 1; }
-            for (int dy = 0; dy < 48; dy++) { ys[dy] = g.ly + dy; hs[dy] = 1; }
+            for (int dx = 0; dx < w; dx++) { xs[dx] = g.lx + dx; ws[dx] = 1; }
+            for (int dy = 0; dy < h; dy++) { ys[dy] = g.ly + dy; hs[dy] = 1; }
         } else {
-            for (int dx = 0; dx < 144; dx++) {
-                int sx = (dx * 320) / 144, ex = ((dx + 1) * 320) / 144;
+            for (int dx = 0; dx < w; dx++) {
+                int sx = (dx * 320) / w, ex = ((dx + 1) * 320) / w;
                 xs[dx] = sx; ws[dx] = ex - sx;
             }
-            for (int dy = 0; dy < 48; dy++) {
-                int sy = (dy * 107) / 48, ey = ((dy + 1) * 107) / 48;
+            for (int dy = 0; dy < h; dy++) {
+                int sy = (dy * 107) / h, ey = ((dy + 1) * 107) / h;
                 ys[dy] = g.ly + sy; hs[dy] = ey - sy;
             }
         }
-        for (int dy = 0; dy < 48; dy++) {
-            const uint8_t *row = lcdDots + dy * 144;
-            for (int dx = 0; dx < 144; dx++) {
+        for (int dy = 0; dy < h; dy++) {
+            const uint8_t *row = lcdDots + dy * w;
+            for (int dx = 0; dx < w; dx++) {
                 if (row[dx]) fillRect(xs[dx], ys[dy], ws[dx], hs[dy], T.lcdFg);
             }
         }
         if (st.stripes) {
             for (int y = g.ly; y < g.ly + g.lh; y += 2) darkenRect(g.lx, y, g.lw, 1, 225);
-            for (int dx = 0; dx < 144; dx++) darkenRect(xs[dx], g.ly, 1, g.lh, 240);
+            for (int dx = 0; dx < w; dx++) darkenRect(xs[dx], g.ly, 1, g.lh, 240);
         }
     } else {
-        const char *l1 = "NO G850 ROM";
-        const char *l2 = "CTRL+L: SELECT ROM";
-        const char *l3 = "CTRL+ENTER: MENU";
+        char l1[40];
+        const char *nm = curMachine ? curMachine->name : "G850V";
+        snprintf(l1, sizeof l1, "NO ROM: %s", nm);
         drawText(l1, g.lx + iround((g.lw - textW(l1, 2)) / 2.0), g.ly + g.lh / 2 - 24, T.lcdFg, 2);
+        const char *l2 = "CTRL+L: SELECT MACHINE";
+        const char *l3 = "CTRL+ENTER: MENU";
         drawText(l2, g.lx + iround((g.lw - textW(l2, 1)) / 2.0), g.ly + g.lh / 2 + 4, T.lcdFg, 1);
         drawText(l3, g.lx + iround((g.lw - textW(l3, 1)) / 2.0), g.ly + g.lh / 2 + 18, T.lcdFg, 1);
         if (st.stripes) {
@@ -1259,13 +1550,14 @@ static void draw() {
     memcpy(fb, bgPanel.data(), sizeof(RGB) * W * H);
 
     // top HUD
-    fillRect(37, 9, 5, 5, 0x0b0c0e);
-    fillRect(38, 10, 3, 3, T.accent);
-    drawText("G850V", 6, 7, P.ink, 1);
-
-    fillRect(42, 3, 35, 16, T.chipBg);
-    frameRect(42, 3, 35, 16, T.dim);
-    drawText("BASIC", 45, 7, T.lcdFg, 1);
+    const char *tag = (curMachine && machineReady) ? curMachine->tag : (g_noRom ? "ZERO" : "ZERO");
+    fillRect(6, 9, 5, 5, 0x0b0c0e);
+    fillRect(7, 10, 3, 3, T.accent);
+    drawText(tag, 14, 7, P.ink, 1);
+    int chipX = 14 + (int)strlen(tag) * 6 + 4;
+    fillRect(chipX, 3, 35, 16, T.chipBg);
+    frameRect(chipX, 3, 35, 16, T.dim);
+    drawText("BASIC", chipX + 3, 7, T.lcdFg, 1);
 
     char clockS[8] = "21:42", batS[8] = "--";
     time_t tt = time(nullptr);
@@ -1569,7 +1861,7 @@ static const int DIGIT_GK[10] = {g850::Machine::GK_0, g850::Machine::GK_1, g850:
                                  g850::Machine::GK_9};
 
 static void releaseAllKeys() {
-    if (machineReady) machine.release_keys();
+    if (machineReady && vm) vm->releaseKeys();
     memset(downMap, 0, sizeof downMap);
     pending.clear();
     g_ctrlDown = g_altDown = g_symDown = g_shiftDown = false;
@@ -1578,10 +1870,10 @@ static void releaseAllKeys() {
 }
 
 static void gkDown(int gk) {
-    if (machineReady && gk) machine.key(gk, true);
+    if (machineReady && vm && gk) vm->key(gk, true);
 }
 static void gkUp(int gk) {
-    if (machineReady && gk) machine.key(gk, false);
+    if (machineReady && vm && gk) vm->key(gk, false);
 }
 
 // top row keycodes are QWERTY order, not alphabetical
@@ -1641,7 +1933,7 @@ static void handleCtrlCombo(int code) {
     else if (code == KEY_P) togglePause();
     else if (code == KEY_S) screenshotAndToast();
     else if (code == KEY_R) doSoftReset();
-    else if (code == KEY_L) openMenu(P_ROM);
+    else if (code == KEY_L) openMenu(P_MACH);
     else if (code == KEY_D) speedSet(st.speedIdx + 1);
     else if (code == KEY_O) toggleMute();
     else if (code == KEY_Z) { releaseAllKeys(); toast("KEY LOCKS RELEASED"); }
@@ -1892,6 +2184,16 @@ static int runSelfTest() {
     // Deterministic defaults: the selftest must not depend on the saved config file
     st.theme = 0; st.plastic = 0; st.scale = 0; st.stripes = true; st.grid = false;
     st.speedIdx = 2; st.paused = false; st.muted = false; st.volume = 6; st.beep = true;
+    // The scripted selftest drives the PC-G850V core directly: force it active
+    if (!(curMachine && !strcmp(curMachine->id, "g850v") && machineReady && vm == &g850Vm)) {
+        std::string rp = g_romSlots.count("g850v") ? g_romSlots["g850v"] : std::string();
+        if (rp.empty()) rp = g_romPathArg;
+        if (rp.empty()) rp = bestRomFor(MACHINES[0]);
+        if (rp.empty() || activateMachine(MACHINES[0], rp) != 0) {
+            printf("[selftest] FAIL  rom loaded\n[selftest] FAILED (1 failures)\n");
+            return 1;
+        }
+    }
     rebuildBackground();
     check(machineReady, "rom loaded");
     if (!machineReady) return 1;
@@ -2225,6 +2527,7 @@ static void parseArgs(int argc, char **argv) {
         else if (a == "--conf") g_confPath = val();
         else if (a == "--data-dir") g_dataDir = val();
         else if (a == "--rom") g_romPathArg = val();
+        else if (a == "--machine") g_machineArg = val();
         else if (a == "--evdev") g_evdevArg = val();
         else if (a == "--run-ms") g_runMs = atoi(val());
         else if (a == "--no-rom") g_noRom = true;
@@ -2238,7 +2541,10 @@ static void parseArgs(int argc, char **argv) {
         else if (a == "--menu") {
             std::string v = val();
             if (v == "root") g_menuArg = P_ROOT;
-            else if (v == "rom") g_menuArg = P_ROM;
+            else if (v == "rom" || v == "machine" || v == "mach") g_menuArg = P_MACH;
+            else if (v == "mdetail") g_menuArg = P_MDETAIL;
+            else if (v == "mconfirm") g_menuArg = P_MCONFIRM;
+            else if (v == "mromhelp") g_menuArg = P_MROMHELP;
             else if (v == "theme") g_menuArg = P_THEME;
             else if (v == "display") g_menuArg = P_DISPLAY;
             else if (v == "keymap") g_menuArg = P_KEYMAP;
@@ -2272,33 +2578,33 @@ int main(int argc, char **argv) {
 
     rebuildBackground();
 
-    // ROM: explicit --rom first, else config rom_path, else first valid scanned ROM
+    scanRoms(!g_headless);
+
+    // Machine: --machine > config machine= > g850v
+    int mi = g_machineArg.empty() ? 0 : machineIndex(g_machineArg.c_str());
+    if (mi < 0) {
+        fprintf(stderr, "[machine] unknown id '%s', using g850v\n", g_machineArg.c_str());
+        mi = 0;
+    }
+    curMachine = &MACHINES[mi];
     if (!g_noRom) {
-        if (!g_romPathArg.empty()) {
-            if (loadRomFile(g_romPathArg) == 0) {
-                printf("[rom] loaded %s (%ld bytes, %d banks, hash %08X)\n", g_romPathArg.c_str(), loadedRomSize,
-                       loadedRomBanks, (unsigned)loadedRomHash);
+        std::string rp = !g_romPathArg.empty() ? g_romPathArg : bestRomFor(*curMachine);
+        if (!rp.empty()) {
+            if (activateMachine(*curMachine, rp) == 0) {
+                printf("[rom] loaded %s (%ld bytes, %d banks, hash %08X) machine=%s\n", rp.c_str(), loadedRomSize,
+                       loadedRomBanks, (unsigned)loadedRomHash, curMachine->id);
+                saveConfig();
             } else {
-                fprintf(stderr, "[rom] failed to load %s\n", g_romPathArg.c_str());
+                fprintf(stderr, "[rom] failed to load %s for machine %s\n", rp.c_str(), curMachine->id);
             }
         }
     }
-    scanRoms(!g_headless);
-    if (!machineReady && !g_noRom) {
-        if (!g_romPathArg.empty() && roms.empty()) {
-            // already tried
-        } else if (!roms.empty()) {
-            int pick = 0;
-            if (!g_romPathArg.empty()) {
-                for (size_t i = 0; i < roms.size(); i++) if (roms[i].path == g_romPathArg) pick = (int)i;
-            }
-            if (loadRomFile(roms[pick].path) == 0) {
-                romIdx = pick;
-                printf("[rom] loaded %s (auto)\n", roms[pick].path.c_str());
-            }
-        }
-    } else if (machineReady && !g_romPathArg.empty()) {
-        for (size_t i = 0; i < roms.size(); i++) if (roms[i].path == g_romPathArg) { romIdx = (int)i; break; }
+    // No ROM for the chosen machine: go straight to the ROM guide page
+    if (!machineReady && !g_noRom && !g_selftest && !g_headless && g_menuArg < 0) {
+        st.menu.open = true;
+        st.menu.page = P_MROMHELP;
+        st.machBack = P_MDETAIL;
+        for (int i = 0; i < MACHINE_COUNT; i++) if (&MACHINES[i] == curMachine) st.menu.machPick = i;
     }
 
     if (g_selftest) return runSelfTest();
@@ -2310,11 +2616,16 @@ int main(int argc, char **argv) {
         if (g_tabArg >= 0) st.menu.tab = g_tabArg;
         if (g_quitArg >= 0) st.menu.quitSel = g_quitArg;
         if (g_menuArg == P_THEME && g_selArg < 0) st.menu.sel = st.theme;
+        if ((g_menuArg == P_MDETAIL || g_menuArg == P_MCONFIRM || g_menuArg == P_MROMHELP) && g_selArg >= 0) st.menu.machPick = st.menu.sel;
+        if (g_menuArg == P_MACH && g_selArg < 0) {
+            for (int i = 0; i < MACHINE_COUNT; i++) if (&MACHINES[i] == curMachine) st.menu.sel = i;
+            st.menu.machPick = st.menu.sel;
+        }
     }
 
     if (g_headless) {
-        if (machineReady && g_runMs > 0) {
-            machine.run((uint32_t)((double)g_runMs * 8000.0 * SPEEDS[st.speedIdx]));
+        if (machineReady && vm && g_runMs > 0) {
+            vm->run((uint32_t)((double)g_runMs * (vm->clockHz() / 1000.0) * SPEEDS[st.speedIdx]));
         }
         st.fps = 30;
         draw();
@@ -2352,19 +2663,19 @@ int main(int argc, char **argv) {
         pollInput();
         now = nowMs();
 
-        if (machineReady && !st.paused && !st.menu.open) {
+        if (machineReady && vm && !st.paused && !st.menu.open) {
             double elapsed = (double)(now - lastEmu);
             if (elapsed < 0) elapsed = 0;
             if (elapsed > 100) elapsed = 100;
-            accCycles += elapsed * 8000.0 * SPEEDS[st.speedIdx];
+            accCycles += elapsed * (vm->clockHz() / 1000.0) * SPEEDS[st.speedIdx];
         }
         lastEmu = now;
-        if (machineReady && !st.paused && !st.menu.open) {
+        if (machineReady && vm && !st.paused && !st.menu.open) {
             uint32_t todo = (uint32_t)accCycles;
             accCycles -= todo;
             while (todo > 0) {
                 uint32_t chunk = todo > 40000 ? 40000 : todo;
-                machine.run(chunk);
+                vm->run(chunk);
                 todo -= chunk;
                 if (!g_running) break;
             }
