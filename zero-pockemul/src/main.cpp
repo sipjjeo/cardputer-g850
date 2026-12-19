@@ -1885,6 +1885,10 @@ static int runSelfTest() {
         if (!cond) fails++;
     };
     auto tap = [&](int code) { onKeyPress(code); onKeyRelease(code); };
+    // Deterministic defaults: the selftest must not depend on the saved config file
+    st.theme = 0; st.plastic = 0; st.scale = 0; st.stripes = true; st.grid = false;
+    st.speedIdx = 2; st.paused = false; st.muted = false; st.volume = 6; st.beep = true;
+    rebuildBackground();
     check(machineReady, "rom loaded");
     if (!machineReady) return 1;
 
