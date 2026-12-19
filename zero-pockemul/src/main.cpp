@@ -430,8 +430,8 @@ static const MachineDef MACHINES[] = {
      "BASIC / C / CASL / Z80 ASM", "CE-126P + CE-152 READY", "g850", true, nullptr},
     {"x07", "CANON", "X-07", "X-07", "Z80", "120x32", "X-07.ROM", "20480 B - 20 KB",
      "BASIC / ASSEMBLER / CALC", "Z80 + CT6834 LCD CTRL", "x07", true, pz::createX07Vm},
-    {"pc1600", "SHARP", "PC-1600", "PC1600", "LH5803+Z80", "156x32", "PC-1600.ROM", "MULTI ROM BANK SET",
-     "DUAL CPU POCKET COMPUTER", "156x32 DOT LCD", "1600", false, nullptr},
+    {"pc1600", "SHARP", "PC-1600", "PC1600", "LH5803+Z80", "156x32", "PC-1600.ROM", "ROM SET: 6 x 16384 B",
+     "DUAL CPU POCKET COMPUTER", "156x32 DOT LCD", "1600", true, pz::createPc1600Vm},
     {"pc1500", "SHARP", "PC-1500", "PC1500", "LH5801", "156x7", "SYS1500.ROM", "16384 B - 16 KB",
      "LH5801 1.3 MHZ / BASIC", "1 LINE 26 CHAR LCD", "1500", true, pz::createPc1500Vm},
     {"pce500", "SHARP", "PC-E500", "PE500", "SC62015", "240x64", "PC-E500.ROM", "262144 B - 8 BANKS",
@@ -453,6 +453,7 @@ static bool romFits(const MachineDef &d, long size) {
     if (!strcmp(d.id, "g850v")) return validRomSize(size) > 0;
     if (!strcmp(d.id, "pc1500")) return size == 0x4000;
     if (!strcmp(d.id, "x07")) return size == 0x5000 || size == 0x5001; // 20 KB ROM (+1 trailing byte in PockEmul dump)
+    if (!strcmp(d.id, "pc1600")) return size == 0x4000 || size == 0x18000 || size == 0x18001; // romI-0 slot or merged 6x16 KB set
     return false;
 }
 static int machineIndex(const char *id) {
@@ -470,9 +471,21 @@ static std::string bestRomFor(const MachineDef &d) {
     // 2) scanned ROMs: filename keyword match beats size-only fallback
     std::string best;
     int bestScore = 0;
+    bool isPc1600 = !strcmp(d.id, "pc1600");
     for (const RomEntry &r : roms) {
         if (!romFits(d, r.size)) continue;
-        int sc = nameHasKey(r.name, d.romKey) ? 10 : 1;
+        bool exact = (r.name == d.romFile);
+        bool key = nameHasKey(r.name, d.romKey);
+        if (isPc1600) {
+            // PC-1600 needs its 6-chip ROM set: only accept the dedicated slot file or a
+            // name with the model keyword (or one of the known chip names).
+            if (!exact && !key) {
+                const char *n = r.name.c_str();
+                if (strncasecmp(n, "romi-0", 6) && strncasecmp(n, "romii-0", 7) && strncasecmp(n, "rom3b", 5) &&
+                    strncasecmp(n, "romiii-3", 8) && strncasecmp(n, "romiv-6", 7) && strncasecmp(n, "rom1500", 7)) continue;
+            }
+        }
+        int sc = exact ? 20 : (key ? 10 : (isPc1600 ? 5 : 1));
         if (sc > bestScore) { bestScore = sc; best = r.path; }
     }
     return best;
@@ -491,7 +504,7 @@ static int activateMachine(const MachineDef &def, const std::string &romPath) {
     if (romPath.empty() || !readWholeFile(romPath, buf)) return -1;
     if (!romFits(def, (long)buf.size())) return -1;
     pz::Vm *nv = def.create ? def.create() : &g850Vm;
-    if (!nv->load(buf.data(), buf.size())) {
+    if (!nv->loadFile(romPath.c_str())) {
         if (nv != &g850Vm) delete nv;
         return -1;
     }

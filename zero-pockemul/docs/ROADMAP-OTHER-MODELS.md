@@ -1,7 +1,7 @@
 # Other PockEmul machines — porting roadmap
 
-Status of this document: **planning note** (v0.4.0 ships PC-G850V + PC-1500 + CANON X-07;
-the other four screenshot models are listed in the MACHINE menu as `SOON`).
+Status of this document: **planning note** (v0.5.0 ships PC-G850V + PC-1500 + CANON X-07 +
+SHARP PC-1600; the other three screenshot models are listed in the MACHINE menu as `SOON`).
 It lists what "other models" means inside PockEmul, what each family needs, and the
 order this project intends to port them onto Cardputer Zero.
 
@@ -16,7 +16,7 @@ keyboard matrix re-implemented Qt-free (the way `src/core/g850.cpp` and
 | Family (PockEmul machines) | CPU (PockEmul) | Core size in PockEmul | Reuses `z80.c`? | ROM needed to run |
 |---|---|---|---|---|
 | **SHARP PC-G850V** (done, ACTIVE) | Z80 | `sharp/g850v.cpp` 620 lines, `sed1560.cpp` | yes | PC-G850V 360448 B |
-| SHARP PC-1600 | LH5803 + Z80 (switchable) + LH5810 I/O, HD61102 LCD x2 | `sharp/pc1600.cpp` 1486 lines + `cpu/lh5803`, `lh5810`, `hd61102`, `lu57813p`, `tc8576p` | partly | PC-1600 ROM |
+| SHARP PC-1600 — **ported in v0.5.0**, `src/core/pc1600.cpp` + `lh5801.cpp` + `z80.c` (LH5803 + Z80 switchable, LH5810 I/O, dual HD61102 LCD 156×32, 6-chip ROM) | LH5803 + Z80 (switchable) + LH5810 I/O, HD61102 LCD x2 | `sharp/pc1600.cpp` 1486 lines + `cpu/lh5803`, `lh5810`, `hd61102`, `lu57813p`, `tc8576p` | partly | `PC-1600.ROM` (romI-0) + `romII-0`, `rom3b`, `romIII-3`, `romIV-6`, `rom1500` (6 × 16384 B) |
 | Canon X-07 (CX-07) — **ported in v0.4.0**, `src/core/x07.cpp` + `x07char.h` + `z80.c` (CT6834 command channel, 120×32 LCD, keyboard; serial/K7 stubbed) | Z80 (NSC800) | `cx07.cpp` 930 lines, `ct6834`, `ct6834` LCD | **yes** | X-07 ROM (`X-07.ROM` / `rom_xo7.bin`, 20480/20481 B) |
 | SHARP PC-12xx / 13xx / 14xx / 2500 | SC61860 (4-bit) | `cpu/sc61860.cpp` + ~10 machine files | no | each model ROM |
 | SHARP PC-1211 / 1245 / 1280 | SC61860 / tiny | many small files | no | each model ROM |

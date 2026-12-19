@@ -23,7 +23,7 @@ The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED
 Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
 
-## Multi-machine support (v0.4.0)
+## Multi-machine support (v0.5.0)
 
 The app now boots any implemented machine behind one interface (`src/core/vm.h`,
 `pz::Vm`). `MACHINE` is the first item of the ROOT menu (also `Ctrl+L`), following the
@@ -31,12 +31,12 @@ machine-select UI design: a list of all models with brand/CPU/status, a detail p
 per model, a switch confirm dialog, and a ROM guide page when the chosen machine has
 no usable ROM image.
 
-| Machine | Status in v0.4.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
+| Machine | Status in v0.5.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
 |---|---|---|---|
 | SHARP PC-G850V | **Active** — original port, unchanged behaviour | `src/core/g850.cpp` | `PC-G850V.ROM` (360448 B, 22 banks) |
 | SHARP PC-1500 | **Ported** — boots to `NEW0? :CHECK`, `CL NEW0 <RET>`, `PRINT 1+2` → `3` | `src/core/lh5801.cpp` + `src/core/pc1500.cpp` | `SYS1500.ROM` (16384 B) |
 | CANON X-07 | **Ported (v0.4.0)** — boots to `Copyright (c) 1983 by Microsoft & Canon / Bytes free />`, `PRINT 1+2` → `3` | `src/core/x07.cpp` + `src/core/x07char.h` + `src/core/z80.c` | `X-07.ROM` or `rom_xo7.bin` (20480 / 20481 B — the trailing byte of the PockEmul dump is ignored) |
-| SHARP PC-1600 | Planned — listed, shown as `SOON` | — | — |
+| SHARP PC-1600 | **Ported (v0.5.0)** — boots to `CHECK A`, `CL` clears to the `>` prompt, `PRINT 1+2` → `3` | `src/core/pc1600.cpp` + `src/core/lh5801.cpp` + `src/core/z80.c` | `PC-1600.ROM` (16384 B, copy of `romI-0.bin`) **plus** `romII-0.bin`, `rom3b.bin`, `romIII-3.bin`, `romIV-6.bin`, `rom1500.bin` in the same folder |
 | SHARP PC-E500 / E500S | Planned — listed, shown as `SOON` | — | — |
 | SHARP PC-1211 | Planned — listed, shown as `SOON` | — | — |
 | CASIO PB-1000 | Planned — listed, shown as `SOON` | — | — |
@@ -65,9 +65,20 @@ PC-1500 port details (Qt-free from PockEmul):
   UDK macros (Shift+Fn = shifted UDK), arrows → stick + cursor keys, SHIFT/Ctrl-Break
   flags, Space STRIG. Serial/K7 tape/buzzer ports are stubbed (like PockEmul's
   unconnected peripherals). ROM scan now accepts `.bin` and any ported machine's fit.
-- The other four screenshot models are visible in the `MACHINE` list as `SOON` with
-  their CPU/LCD/ROM details; their CPU cores (LH5803, SC62015, TinyBasic,
-  HD61700) are not yet ported into this Qt-free build.
+- PC-1600 port (Qt-free from PockEmul `machine/sharp/pc1600.cpp` + `cpu/lh5803.cpp` /
+  `cpu/lh5810.cpp` + `lcd/Lcdc_pc1600.cpp` + `lcd/hd61102.cpp`): LH5803 main CPU plus the
+  Z80 option CPU (same Z80 core as G850V), LH5810 I/O, dual HD61102 LCD controllers
+  (64+64+28 column split, 156×32 visible), 6-chip ROM image laid out at 0x00000 / 0x04000
+  / 0x30000 / 0x34000 / 0x68000 / 0x7C000, banked RAM/ROM page switching
+  (`out 0x31` bank1–4, `in 0x28` rambank), and the keyboard matrix from PockEmul `getKey`.
+  Interrupt delivery: `z80_gen_int(io_[0x39] & 0x7f)` before `z80_take_interrupts` when
+  `iff1 && iff2 && (io_[0x32] & io_[0x35])`. Fix that made it boot/run: the page-2
+  (0x8000–0xBFFF) mapping with bank3=2/3 and rambank=0 must read `base = 0x8000 +
+  bank3*0x10000` (0x28000 / 0x38000 RAM slots), not `bank3*0x10000` — the wrong base
+  made the ROM's own startup writes overwrite ROM chip 3 (0x30000) with 0xFF.
+- The other three screenshot models are visible in the `MACHINE` list as `SOON` with
+  their CPU/LCD/ROM details; their CPU cores (SC62015, TinyBasic, HD61700) are not yet
+  ported into this Qt-free build.
 
 ## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
 
@@ -92,7 +103,7 @@ Firmware details:
 
 ## Deferred from PockEmul
 
-- PockEmul's remaining calculator models: PC-1600, PC-E500, PC-1211, PB-1000
+- PockEmul's remaining calculator models: PC-E500, PC-1211, PB-1000
   (listed as `SOON` in the MACHINE menu; see `docs/ROADMAP-OTHER-MODELS.md`).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
@@ -175,6 +186,9 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.5.0: PC-1600 headless boot (native, `PC-1600.ROM` + 5 companion chips): shows
+  `CHECK A`, `CL` clears to the `>` prompt, key injection `PRINT 1+2<RET>` shows `3`
+  (PC-1600 BASIC right-aligns numeric results at the screen edge); G850V `--selftest` still ALL PASSED.
 - v0.4.0: X-07 headless boot (native, `rom_xo7.bin` 20481 B): `Copyright (c) 1983 by Microsoft & Canon / 47708 Bytes free />`; key injection `PRINT 1+2<RET>` prints `3`; G850V `--selftest` still ALL PASSED.
 - v0.3.0: G850V `--selftest` still ALL PASSED; PC-1500 headless boot from `SYS1500.ROM`
   shows `NEW0? :CHECK`; the MACHINE list / detail / confirm / ROM-help pages render as
@@ -217,7 +231,15 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   LEFT + Enter switches to PC-1500 (config now `machine=pc1500`), the LCD shows
   `NEW0? :CHECK`; `Fn+HOME` (CL) then `NEW0` + Enter enters BASIC and `PRINT 1+2` +
   Enter prints `3`. APPLaunch service is restored active after the run.
-- Captured live frames (320x170): `docs/screenshots/device/v3_0_machine_list.png`,
+- v0.5.0 live run (installed `pockemul-zero_0.5.0_arm64.deb`, 6 PC-1600 ROM chips in
+  `~/.local/share/pockemul-zero/` + `PC-1600.ROM`): `Ctrl+L` MACHINE list shows
+  `PC-1600  LH5803+Z80  READY`, DOWN×2 + Enter opens the detail page, Enter → SWITCH
+  MACHINE dialog, LEFT + Enter switches to PC-1600 (config now `machine=pc1600`),
+  the LCD shows `CHECK A`; `Fn+HOME` (CL) clears to the `>` prompt; `PRINT 1+2` +
+  Enter shows `3` right-aligned. APPLaunch service restored active after the run.
+- Captured live frames (320x170): `docs/screenshots/device/v5_0_pc1600_machine_list.png`,
+  `v5_1_pc1600_boot.png`, `v5_2_pc1600_print3.png` (v0.5.0);
+  `docs/screenshots/device/v3_0_machine_list.png`,
   `v3_1_machine_detail_pc1500.png`, `v3_2_switch_confirm.png`, `v3_3_pc1500_boot.png`,
   `v3_4_pc1500_print3.png` (v0.3.0); `dev_1_boot.png` ...
   `dev_6_exit_progress.png` (v0.1.0), and `v2_0_keyboard_LP.png`,

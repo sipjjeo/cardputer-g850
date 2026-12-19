@@ -6,6 +6,8 @@
 #pragma once
 #include <cstdint>
 #include <cstddef>
+#include <cstdio>
+#include <vector>
 
 namespace pz {
 
@@ -15,6 +17,22 @@ public:
     virtual const char *id() const = 0;
     // Parse the ROM image, reset the machine and cold boot it. false = ROM rejected.
     virtual bool load(const uint8_t *rom, size_t size) = 0;
+    // Load from a ROM file path. Default reads the file and calls load();
+    // machines with sibling ROM chips (PC-1600) override this.
+    virtual bool loadFile(const char *path) {
+        if (!path) return false;
+        FILE *f = fopen(path, "rb");
+        if (!f) return false;
+        if (fseek(f, 0, SEEK_END) != 0) { fclose(f); return false; }
+        long sz = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        if (sz <= 0 || sz > 8 * 1024 * 1024) { fclose(f); return false; }
+        std::vector<uint8_t> buf((size_t)sz);
+        size_t n = fread(buf.data(), 1, (size_t)sz, f);
+        fclose(f);
+        if (n != (size_t)sz) return false;
+        return load(buf.data(), buf.size());
+    }
     // Cold boot the already-loaded ROM again (re-run reset vector).
     virtual void reset() = 0;
     // Advance the CPU by roughly `cycles` clock cycles (clockHz() / 1000 per ms).
