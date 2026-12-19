@@ -590,7 +590,9 @@ static void closeMenu() {
     if (machineReady) machine.release_keys();
 }
 static std::string tapeDir() {
-    std::string base = g_dataDir.empty() ? homeDir() + "/.local/share/pockemul-zero" : g_dataDir;
+    // Always a user-writable location: the deb installs its data dir read-only under /usr/share/APPLaunch.
+    const char *e = getenv("POCKEMUL_ZERO_DATA");
+    std::string base = (e && *e) ? e : homeDir() + "/.local/share/pockemul-zero";
     return base + "/tape";
 }
 static bool mkdirP(const std::string &p) {
@@ -1586,9 +1588,11 @@ static void gkUp(int gk) {
 static const int kRowQWERTY[10] = {'Q', 'W', 'E', 'R', 'T', 'Y', 'U', 'I', 'O', 'P'};
 // bottom row Linux keycodes KEY_Z..KEY_M are Z X C V B N M (not a linear letter sequence)
 static const int kRowZXCV[7] = {'Z', 'X', 'C', 'V', 'B', 'N', 'M'};
+// home row Linux keycodes KEY_A..KEY_L are A S D F G H J K L (no B/C/E/I; the old code - 'A' was wrong)
+static const int kRowASDF[9] = {'A', 'S', 'D', 'F', 'G', 'H', 'J', 'K', 'L'};
 static int mapKeyToGk(int code) {
     if (code >= KEY_Q && code <= KEY_P) return LETTER_GK[kRowQWERTY[code - KEY_Q] - 'A'];
-    if (code >= KEY_A && code <= KEY_L) return LETTER_GK[code - KEY_A];
+    if (code >= KEY_A && code <= KEY_L) return LETTER_GK[kRowASDF[code - KEY_A] - 'A'];
     if (code >= KEY_Z && code <= KEY_M) return LETTER_GK[kRowZXCV[code - KEY_Z] - 'A'];
     if (code >= KEY_1 && code <= KEY_0) return DIGIT_GK[code == KEY_0 ? 0 : code - KEY_1 + 1];
     switch (code) {
@@ -1972,7 +1976,12 @@ static int runSelfTest() {
         // every letter keycode (incl. the Z..M row) must map to its own G850 letter
         int bad = 0;
         for (int c = KEY_Q; c <= KEY_P; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[kRowQWERTY[c - KEY_Q] - 'A']) bad++; onKeyRelease(c); }
-        for (int c = KEY_A; c <= KEY_L; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[c - KEY_A]) bad++; onKeyRelease(c); }
+        for (int c = KEY_A; c <= KEY_L; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[kRowASDF[c - KEY_A] - 'A']) bad++; onKeyRelease(c); }
+        // spot-check the home row against literal G850 keys (KEY_A..KEY_L is A S D F G H J K L)
+        const int expectHome[] = {g850::Machine::GK_A, g850::Machine::GK_S, g850::Machine::GK_D, g850::Machine::GK_F,
+                                  g850::Machine::GK_G, g850::Machine::GK_H, g850::Machine::GK_J, g850::Machine::GK_K,
+                                  g850::Machine::GK_L};
+        for (int i = 0; i < 9; ++i) { onKeyPress(KEY_A + i); if (downMap[KEY_A + i] != expectHome[i]) bad++; onKeyRelease(KEY_A + i); }
         for (int c = KEY_Z; c <= KEY_M; ++c) { onKeyPress(c); if (downMap[c] != LETTER_GK[kRowZXCV[c - KEY_Z] - 'A']) bad++; onKeyRelease(c); }
         // spot-check against literal G850 keys for the row that was mis-indexed before
         const int expectN[] = {g850::Machine::GK_Z, g850::Machine::GK_X, g850::Machine::GK_C, g850::Machine::GK_V,
