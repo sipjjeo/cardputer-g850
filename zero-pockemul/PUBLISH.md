@@ -32,10 +32,10 @@ Portal: <https://dev.cardputer.cc/#/upload>
 
 - 256 x 256 source icon: `zero-pockemul/assets/pockemul-zero.png`
 - Icon packaged in `.deb`: `/usr/share/APPLaunch/share/images/pockemul-zero.png`
-- Screenshot 1 (320 x 170): TODO
-- Screenshot 2 (320 x 170): TODO
-- Screenshot 3 (320 x 170): TODO
-- Screenshot 4 (320 x 170): TODO
+- Screenshot 1 (320 x 170): `zero-pockemul/docs/screenshots/device/dev_1_boot.png`
+- Screenshot 2 (320 x 170): `zero-pockemul/docs/screenshots/device/dev_3_print_1plus2.png`
+- Screenshot 3 (320 x 170): `zero-pockemul/docs/screenshots/device/dev_4_menu_root.png`
+- Screenshot 4 (320 x 170): `zero-pockemul/docs/screenshots/device/dev_2_basic_ready.png`
 
 ## Preflight
 
@@ -45,7 +45,7 @@ Portal: <https://dev.cardputer.cc/#/upload>
 - [x] APPLaunch `.desktop`, executable, and PNG icon exist inside the package.
 - [ ] Package name ownership and update version are valid.
 - [ ] Listing copy and categories have been reviewed.
-- [ ] Four clean 320 x 170 baseline screenshots exist.
+- [x] Four clean 320 x 170 baseline screenshots exist.
 - [x] No credentials, tokens, or private server details are embedded.
 - [ ] The user explicitly approved external submission.
 

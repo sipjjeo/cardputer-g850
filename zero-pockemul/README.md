@@ -108,6 +108,22 @@ to APPLaunch. `Ctrl+Enter` opens the 8-page menu.
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
 
+## Device verification (Cardputer Zero, live)
+
+- Installed `pockemul-zero_0.1.0_arm64.deb` via `dpkg -i` on the device (hostname
+  `CardputerZero`, aarch64, resolved via `cardputerzero.local` on the LAN as 192.168.2.52;
+  the old 192.168.50.51 address did not answer). APPLaunch entry `PockEmul G850V` registered
+  with icon; ROM copied to `~/.local/share/pockemul-zero/PC-G850V.ROM`.
+- `--selftest` on device: ALL PASSED (0 failures) with the real ROM.
+- Live run against `/dev/fb0` (320x170 RGB565) with a uinput keyboard emitting the TCA8418
+  driver keycodes: boot shows `MEMORY CLEAR O.K.? (Y/N)` -> Y+Enter -> `RUN MODE >` ->
+  `PRINT 1+2` (the `+` via SYM layer placeholder 72) prints `3.` -> `Ctrl+Enter` opens the
+  ROOT menu -> Esc tap closes it -> hold Esc (~1 s) shows the exit bar and exits cleanly back
+  to APPLaunch (`[pockemul-zero] exit`), APPLaunch restored active.
+- Captured live frames: `docs/screenshots/device/dev_1_boot.png`, `dev_2_basic_ready.png`,
+  `dev_3_print_1plus2.png`, `dev_4_menu_root.png`, `dev_5_menu_closed.png`,
+  `dev_6_exit_progress.png` (all 320x170).
+
 ## License
 
 GPL-2.0-or-later (repository license). PockEmul attribution in `../THIRD_PARTY_NOTICES.md`.
