@@ -1,4 +1,10 @@
-# PockEmul G850V for M5Stack Cardputer Zero (pockemul-zero)
+# PockEmul Zero for M5Stack Cardputer Zero (pockemul-zero)
+
+<p align="center"><img src="assets/pockemul-zero.png" width="128" alt="PockEmul Zero app icon (PZ pixel LCD + pocket-computer keypad)"></p>
+
+> **v0.8.0** — new **PockEmul Zero** app icon (pixel-dot **PZ** LCD + orange/teal keys),
+> pixel-exact **1:1 LCD rendering** (every emulated dot is a uniform N×N block, no fractional
+> stretch, no stripes by default) and a PB-1000 preview core.
 
 `zero-pockemul/` is a native Linux aarch64 app for **M5Stack Cardputer Zero**
 (CM0 / RP3A0, 320×170 ST7789V fbdev, TCA8418 keyboard, launched from **APPLaunch**).
@@ -23,7 +29,7 @@ The CPU is the repository's existing `src/core/z80.c` (superzazu/z80, MIT, PAGED
 Kept from the `zero/` shell: `main.cpp` (320×170 fbdev UI, 9-page menu, themes, key
 layers, screenshots, selftest), `font5x7.h`, `assets/pockemul-zero.png`, `tools/devssh.py`.
 
-## Multi-machine support (v0.7.0)
+## Multi-machine support (v0.8.0)
 
 The app now boots any implemented machine behind one interface (`src/core/vm.h`,
 `pz::Vm`). `MACHINE` is the first item of the ROOT menu (also `Ctrl+L`), following the
@@ -31,7 +37,7 @@ machine-select UI design: a list of all models with brand/CPU/status, a detail p
 per model, a switch confirm dialog, and a ROM guide page when the chosen machine has
 no usable ROM image.
 
-| Machine | Status in v0.7.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
+| Machine | Status in v0.8.0 | Core | ROM to place in `~/.local/share/pockemul-zero/` |
 |---|---|---|---|
 | SHARP PC-G850V | **Active** — original port, unchanged behaviour | `src/core/g850.cpp` | `PC-G850V.ROM` (360448 B, 22 banks) |
 | SHARP PC-1500 | **Ported** — boots to `NEW0? :CHECK`, `CL NEW0 <RET>`, `PRINT 1+2` → `3` | `src/core/lh5801.cpp` + `src/core/pc1500.cpp` | `SYS1500.ROM` (16384 B) |
@@ -39,7 +45,30 @@ no usable ROM image.
 | SHARP PC-1600 | **Ported (v0.5.0)** — boots to `CHECK A`, `CL` clears to the `>` prompt, `PRINT 1+2` → `3` | `src/core/pc1600.cpp` + `src/core/lh5801.cpp` + `src/core/z80.c` | `PC-1600.ROM` (16384 B, copy of `romI-0.bin`) **plus** `romII-0.bin`, `rom3b.bin`, `romIII-3.bin`, `romIV-6.bin`, `rom1500.bin` in the same folder |
 | SHARP PC-E500 / E500S | **Ported (v0.6.0)** — boots `S2(CARD):NEW CARD` → PF2 → `S1(MAIN):NEW CARD` → PF1 → `MAIN MENU` → BASIC `>`; `PRINT 3*14` → `42`, `PRINT 3+4` → `7` | `src/core/pce500.cpp` + `sc62015.h` + `sc62015_impl.inc` | `PC-E500.ROM` (262144 B = PockEmul `s3.rom` or `s3-8.3-E500S.rom`) |
 | SHARP PC-1211 | **Ported (v0.7.0)** — Tiny Basic interpreter (no CPU ROM dump required), 144×7 single-line LCD, 24 columns; boots to `>` prompt, `PRINT 1+2` → `3.`; `MODE` cycles RUN/PRO/RESERVE/DEF, `10 PRINT 5` in PRO lists as `10:PRINT 5`, `RUN` → `5.` | `src/core/pc1211.cpp` + `pc1211_tb.h/.cpp` + `pc1211_font.h` + `qtc.h` | `char-1211.rom` (15340 B, PockEmul `resources/pc1211/char-1211.rom`) |
-| CASIO PB-1000 | Planned — listed, shown as `SOON` | — | — |
+| CASIO PB-1000 | **Preview (v0.8.0, WIP)** — HD61700 CPU (`hd61700.cpp`) + HD44352 LCD controller (`hd44352.cpp`) + `pb1000.cpp` ported; ROM set loads (`rom0.bin` 6144 B + `rom1.bin` 32768 B + `chr.bin` 2048 B), key [F] mapped; **power-on screen is still garbled — not usable yet** (tracked in `docs/ROADMAP-OTHER-MODELS.md`) | `src/core/pb1000.cpp`, `hd61700.*`, `hd44352.*` | `rom0.bin`, `rom1.bin`, `chr.bin` |
+
+## Pixel-exact LCD rendering (v0.8.0)
+
+The emulated LCD is a 1-bit dot matrix (e.g. PC-G850V 144×48, PC-1600 156×32, PC-E500 240×32,
+PC-1211 144×7). v0.8.0 makes every viewport mode **1:1 pixel-exact**:
+
+| Mode (MENU → DISPLAY → LCD SCALE) | Rule | Examples |
+|---|---|---|
+| `FIT INT` (default) | largest integer scale that fits the 288×96 bezel viewport, centred | G850V 144×48 → 2× (288×96); PC-1600 156×32 → 1×; PC-E500 240×32 → 1×; PC-1211 144×7 → 2× |
+| `WIDE INT` | largest integer scale across the full 320 px width (320×107 viewport) | PC-1600 156×32 → 2× (312×64); G850V → 2×; PC-E500 240×32 → 1× |
+| `1:1 PX` | native dot-for-dot (scale 1) in a panel sized to the active LCD and centred | G850V 144×48, PC-E500 240×32, PB-1000 192×32 … |
+
+- Every emulated dot becomes a uniform `sc × sc` block of physical pixels (nearest-neighbour
+  integer replication only: no fractional stretch, no filtering, no rounding jitter), so glyph
+  strokes keep an even thickness instead of alternating 1 px / 2 px jagged edges.
+- `LCD STRIPES` (scanline overlay) now defaults to **OFF**; `GRID 10PX` stays OFF.
+- Existing configs from older versions are migrated once (`cfgver=2` in
+  `pockemul-zero.conf`): a saved fractional `scale=1` and `stripes=1` are reset to the
+  pixel-exact defaults, and the bezel background is rebuilt whenever the scale mode or active
+  LCD size changes.
+- Verified on device v0.8.0: the 320×170 framebuffer has 0 non-uniform LCD dot cells for
+  PC-1600 (WIDE INT 2×), G850V (FIT INT 2×), PC-1211 (FIT INT 2×), PC-1600 (FIT INT 1×) and
+  PC-E500 (FIT INT 1×); `--selftest` adds 10 PXSCALE checks.
 
 PC-1500 port details (Qt-free from PockEmul):
 
@@ -53,9 +82,8 @@ PC-1500 port details (Qt-free from PockEmul):
 - Config: `machine=<id>` and `rom_<id>=<path>` per machine (the old `rom_path=` key is
   still accepted and treated as the G850V slot). `--machine <id>` selects a machine at
   start-up; `--menu machine|mdetail|mconfirm|mromhelp` renders the UI pages headlessly.
-- The LCD view fits any machine's dot matrix into the 288×96 LCD area (integer scale
-  when ≥2× fits, else a fractional aspect-preserving fit so the 156×7 PC-1500 line is
-  readable).
+- The LCD view maps any machine's dot matrix into the viewport with pixel-exact integer
+  scaling only (see "Pixel-exact LCD rendering" above): `FIT INT`, `WIDE INT`, `1:1 PX`.
 - X-07 port (Qt-free from PockEmul `machine/cx07.cpp` + `cpu/ct6834.cpp`): Z80 at
   1.44 MHz (reuses the `z80.c` PAGED core, 64 KB flat map: RAM 0000–9FFF, BASIC ROM
   B000–FFFF), CT6834 LCD/keyboard CCU (command table, 120×32 VRAM, 6×8 glyph RAM,
@@ -101,8 +129,10 @@ PC-1500 port details (Qt-free from PockEmul):
   (sticky shift: Q..P → `! " # $ % \ ? : , ;`, arrows → DEL/INS/π, `(` → `<`),
   Alt+Q MODE (RUN→PRO→RESERVE→DEF), Alt+E/Fn+HOME CLS, Alt+S INSERT, Alt+A `*`,
   Alt+P π, Alt+T ANS, arrows = cursor, Backspace = DEL, Esc = BREAK, Enter = RET.
-- The remaining screenshot model (PB-1000) stays visible in the `MACHINE` list as
-  `SOON`; its HD61700 CPU is not yet ported into this Qt-free build.
+- PB-1000 (CASIO HD61700 family) is a v0.8.0 **preview**: `hd61700.cpp`, `hd44352.cpp` and
+  `pb1000.cpp` are ported into this Qt-free build and it is listed in `MACHINE`, but its
+  power-on LCD is still garbled (same on the PockEmul Pascal reference), so it is not usable
+  yet. Details in `docs/ROADMAP-OTHER-MODELS.md`.
 
 ## Peripherals on the PC-G850V 11-pin connector (v0.2.0)
 
@@ -127,8 +157,8 @@ Firmware details:
 
 ## Deferred from PockEmul
 
-- PockEmul's remaining calculator model: PB-1000
-  (listed as `SOON` in the MACHINE menu; see `docs/ROADMAP-OTHER-MODELS.md`).
+- PB-1000 boot fix: the CPU/LCD/VM skeleton is ported (preview), but the power-on screen
+  is still garbled (see `docs/ROADMAP-OTHER-MODELS.md`).
 - The 1-second timer is a zero-core extension (PockEmul's G850V has no RTC timer); noted as a deviation.
 
 ## Layout
@@ -143,7 +173,9 @@ zero-pockemul/
   src/core/periph.h/.cpp CE-126P printer + CE-152 cassette on the 11-pin bus
   src/core/ce126_font.h  CE-126P 5×7 dot-matrix font for the PAPER VIEW page
   src/core/z80.c, z80.h  superzazu/z80 (MIT)
-  assets/pockemul-zero.png   256×256 APPLaunch icon
+  assets/pockemul-zero.png         256×256 APPLaunch icon (PockEmul Zero "PZ" logo)
+  assets/pockemul-zero-master.png  1024×1024 master artwork for tools/make_icon.py
+  tools/make_icon.py     regenerates the 256×256 icon from the master artwork
   tools/devssh.py        SSH/SFTP helper (env CZ_HOST/CZ_USER/CZ_PASS)
   packaging/             .desktop, wrapper, deb builder
 ```
@@ -159,7 +191,7 @@ make BUILD=build/arm64 OUT=build/arm64/pockemul-zero \
      CC="$ZIG cc -target aarch64-linux-gnu -O2" \
      CXX="$ZIG c++ -target aarch64-linux-gnu -O2"
 sh packaging/build_deb.sh build/arm64/pockemul-zero
-# -> build/pockemul-zero_0.7.0_arm64.deb
+# -> build/pockemul-zero_0.8.0_arm64.deb
 ```
 
 Headless checks (real ROM is required, not shipped):
@@ -172,7 +204,7 @@ Headless checks (real ROM is required, not shipped):
 ## Package layout (arm64 .deb)
 
 ```
-/usr/share/APPLaunch/applications/pockemul-zero.desktop   Name=PockEmul G850V, Exec=bin/run-pockemul-zero
+/usr/share/APPLaunch/applications/pockemul-zero.desktop   Name=PockEmul Zero, Exec=bin/run-pockemul-zero
 /usr/share/APPLaunch/bin/pockemul-zero                    aarch64 ELF
 /usr/share/APPLaunch/bin/run-pockemul-zero                wrapper (LF, 755)
 /usr/share/APPLaunch/share/images/pockemul-zero.png       256×256 icon
@@ -210,6 +242,9 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   `PRINT 1+2` and prints the expected result. Very fast scripted taps (40 ms down + 90 ms
   release gap) drop keys — the ROM's own debounce, identical with the old `zero/` core.
 - aarch64 ELF built with zig 0.17.1, requires GLIBC ≥ 2.17.
+- v0.8.0: `--selftest` ALL PASSED (0 failures) — 10 new PXSCALE checks (integer FIT/WIDE for
+  G850V, X-07, PC-1600, PC-1500, PC-E500, PC-1211, PB-1000); headless pixel-exact check:
+  PC-1600 WIDE 2× (312×64) and PC-E500 FIT 1× renders have 0 non-uniform LCD dot cells.
 - v0.7.0: PC-1211 headless (native, `char-1211.rom` 15340 B): boots to `>` on the
   144×7 LCD; `PRINT 1+2` → `3.`, `PRINT 3*14` → `42.`; MODE → PRO, `10 PRINT 5` lists
   `10:PRINT 5`, MODE×3 → RUN, `RUN` → `5.`; added to `--selftest` (char ROM load,
@@ -283,7 +318,23 @@ to APPLaunch. `Ctrl+Enter` opens the 9-page menu.
   Enter → `3.` right-aligned; Alt+Q (MODE) → PRO, `10 PRINT 5` + Enter lists
   `10:PRINT 5`, Alt+Q ×3 → RUN, `RUN` + Enter → `5.`. APPLaunch service restored active
   after the run.
-- Captured live frames (320x170): `docs/screenshots/device/v7_0_pc1211_machine_list.png`,
+- v0.8.0 live run (installed `pockemul-zero_0.8.0_arm64.deb`; installed binary sha256
+  `9e0e494f…d114c9`, icon sha256 `70fbbfc6…db837f`, desktop entry `Name=PockEmul Zero`):
+  an old-style config (`scale=1`, `stripes=1`, no `cfgver`) migrated on first launch to
+  `cfgver=2 / scale=0 (FIT INT) / stripes=0`. `Ctrl+L` MACHINE list shows `7 PORTED`;
+  switched to PC-E500 (blank POWER OFF) → Esc (BREAK) → `S2(CARD):NEW CARD / PF1 — INITIALIZE /
+  PF2 — DO NOT INITIALIZE` rendered 1× pixel-exact (240×32, was fractional 1.2× before);
+  DISPLAY page shows `LCD SCALE FIT INT` → `WIDE INT` → `1:1 PX` with viewport lines
+  `INTEGER FIT (16,37) 288X96` / `INTEGER WIDE (0,31) 320X107` / `1:1 NATIVE PIXELS (CENTERED)`;
+  switched to PC-1600 at FIT INT 1× (`CHECK A`) and WIDE INT 2× (312×64, crisp 2× blocks);
+  G850V boot `MEMORY CLEAR O.K.? (Y/N)` at FIT INT 2× (288×96); PC-1211 `>` at FIT INT 2×.
+  APPLaunch service restored active after the run.
+- Captured live frames (320x170): `docs/screenshots/device/v8_0_machine_list_7ported.png`,
+  `v8_1_pce500_boot_fit_int_1x.png`, `v8_2_display_page_fit_int.png`,
+  `v8_3_display_page_wide_int.png`, `v8_4_pc1600_wide_int_2x.png`,
+  `v8_5_pc1600_fit_int_1x.png`, `v8_6_g850v_fit_int_2x.png`,
+  `v8_7_pc1211_fit_int_2x.png` (v0.8.0);
+  `docs/screenshots/device/v7_0_pc1211_machine_list.png`,
   `v7_1_pc1211_boot.png`, `v7_2_pc1211_print3.png`, `v7_3_pc1211_pro_list.png`,
   `v7_4_pc1211_run5.png` (v0.7.0);
   `docs/screenshots/device/v6_0_pce500_machine_list.png`,

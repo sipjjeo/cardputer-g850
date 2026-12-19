@@ -6,7 +6,7 @@ HERE=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
 ZERO=$(CDPATH= cd -- "$HERE/.." && pwd)
 BIN="${1:-$ZERO/build/arm64/pockemul-zero}"
 PKG=pockemul-zero
-VER=0.7.0
+VER=0.8.0
 ARCH=arm64
 ROOT="$ZERO/build/debroot"
 
@@ -28,7 +28,7 @@ install -m 755 "$BIN"                        "$ROOT/usr/share/APPLaunch/bin/pock
 install -m 755 "$HERE/run-pockemul-zero"     "$ROOT/usr/share/APPLaunch/bin/run-pockemul-zero"
 install -m 644 "$HERE/pockemul-zero.desktop" "$ROOT/usr/share/APPLaunch/applications/pockemul-zero.desktop"
 install -m 644 "$ZERO/assets/pockemul-zero.png"   "$ROOT/usr/share/APPLaunch/share/images/pockemul-zero.png"
-printf 'Place ROM images here (ROMs are NOT included in this package for copyright reasons).\n\n  PC-G850V : PC-G850V.ROM  (360448 bytes, 22 banks)\n  PC-1500  : SYS1500.ROM   (16384 bytes)\n  X-07     : X-07.ROM or rom_xo7.bin  (20480 or 20481 bytes)\n  PC-1600  : PC-1600.ROM  (16384 bytes = romI-0) + the other 5 chips next to it:\n             romII-0.bin, rom3b.bin, romIII-3.bin, romIV-6.bin, rom1500.bin (16384 B each)\n  PC-E500  : PC-E500.ROM  (262144 bytes = PockEmul s3.rom or s3-8.3-E500S.rom)\n\nThe app scans ~/.local/share/pockemul-zero/, /media/* (SD card) and this ROM folder.\n' \
+printf 'Place ROM images here (ROMs are NOT included in this package for copyright reasons).\n\n  PC-G850V : PC-G850V.ROM  (360448 bytes, 22 banks)\n  PC-1500  : SYS1500.ROM   (16384 bytes)\n  X-07     : X-07.ROM or rom_xo7.bin  (20480 or 20481 bytes)\n  PC-1600  : PC-1600.ROM  (16384 bytes = romI-0) + the other 5 chips next to it:\n             romII-0.bin, rom3b.bin, romIII-3.bin, romIV-6.bin, rom1500.bin (16384 B each)\n  PC-E500  : PC-E500.ROM  (262144 bytes = PockEmul s3.rom or s3-8.3-E500S.rom)\n  PC-1211  : char-1211.rom  (15340 bytes character ROM, no CPU ROM)\n  PB-1000  : rom0.bin (6144 B) + rom1.bin (32768 B) + chr.bin (2048 B)  [PREVIEW, WIP]\n\nThe app scans ~/.local/share/pockemul-zero/, /media/* (SD card) and this ROM folder.\n' \
     > "$ROOT/usr/share/APPLaunch/share/pockemul-zero/ROM/README.txt"
 chmod 644 "$ROOT/usr/share/APPLaunch/share/pockemul-zero/ROM/README.txt"
 

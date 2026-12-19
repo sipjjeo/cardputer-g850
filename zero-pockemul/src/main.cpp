@@ -162,8 +162,8 @@ static const RGB DIALOG_BG = 0x0b1016;
 static const double SPEEDS[5] = {1.0, 1.5, 2.0, 3.0, 5.0};
 static const char *SPEED_LABELS[5] = {"1.00X  AUTHENTIC", "1.50X  FAST", "2.00X  RECOMMENDED", "3.00X  FAST+", "5.00X  TURBO"};
 static const char *SPEED_VALUE[5] = {"1.00X", "1.50X", "2.00X", "3.00X", "5.00X"};
-static const char *SCALE_LABELS[3] = {"FIT 2X", "WIDE 2.22X", "1X"};
-static const char *SCALE_GEOM[3] = {"FIT2X (16,37) 288X96", "WIDE (0,31) 320X107", "1X (88,61) 144X48"};
+static const char *SCALE_LABELS[3] = {"FIT INT", "WIDE INT", "1:1 PX"};
+static const char *SCALE_GEOM[3] = {"INTEGER FIT (16,37) 288X96", "INTEGER WIDE (0,31) 320X107", "1:1 NATIVE PIXELS (CENTERED)"};
 
 static const char *ROOT_ITEMS[9] = {"MACHINE", "THEME", "DISPLAY", "KEYMAP", "SPEED", "AUDIO", "DEVICES", "SYSTEM", "ABOUT"};
 static const char *ROOT_DETAIL[9][8] = {
@@ -305,7 +305,7 @@ static void saveConfig() {
     std::string tmp = g_confPath + ".tmp";
     FILE *f = fopen(tmp.c_str(), "w");
     if (!f) return;
-    fprintf(f, "theme=%d\nplastic=%d\nscale=%d\nstripes=%d\ngrid=%d\nspeed=%d\n", st.theme, st.plastic, st.scale,
+    fprintf(f, "cfgver=2\ntheme=%d\nplastic=%d\nscale=%d\nstripes=%d\ngrid=%d\nspeed=%d\n", st.theme, st.plastic, st.scale,
             st.stripes ? 1 : 0, st.grid ? 1 : 0, st.speedIdx);
     fprintf(f, "mute=%d\nvolume=%d\nbeep=%d\n", st.muted ? 1 : 0, st.volume, st.beep ? 1 : 0);
     if (const char *mid = curMachineId()) fprintf(f, "machine=%s\n", mid);
@@ -318,6 +318,7 @@ static void loadConfig() {
     FILE *f = fopen(g_confPath.c_str(), "r");
     if (!f) return;
     char line[512];
+    int cfgver = 0;
     while (fgets(line, sizeof line, f)) {
         char *nl = strchr(line, '\n');
         if (nl) *nl = 0;
@@ -325,7 +326,8 @@ static void loadConfig() {
         if (!eq) continue;
         *eq = 0;
         const char *k = line, *v = eq + 1;
-        if (!strcmp(k, "theme")) st.theme = atoi(v);
+        if (!strcmp(k, "cfgver")) cfgver = atoi(v);
+        else if (!strcmp(k, "theme")) st.theme = atoi(v);
         else if (!strcmp(k, "plastic")) st.plastic = atoi(v);
         else if (!strcmp(k, "scale")) st.scale = atoi(v);
         else if (!strcmp(k, "stripes")) st.stripes = atoi(v) != 0;
@@ -348,6 +350,10 @@ static void loadConfig() {
     st.scale = std::min(2, std::max(0, st.scale));
     st.speedIdx = std::min(4, std::max(0, st.speedIdx));
     st.volume = std::min(10, std::max(0, st.volume));
+    // Pre-cfgver2 configs could hold a fractional WIDE scale (jagged LCD text) and
+    // LCD scanline stripes saved while they were the default: migrate to the
+    // pixel-exact defaults once (FIT integer, stripes off).
+    if (cfgver < 2) { st.scale = 0; st.stripes = false; }
 }
 
 // ----------------------------------------------------------------- machine ----
@@ -609,7 +615,33 @@ static void scanRoms(bool verbose) {
     if (verbose) printf("[rom] scan: %zu valid ROM(s)\n", roms.size());
 }
 
+struct Geo { int lx, ly, lw, lh; };
+// Native dot size of the active machine's LCD (used by the 1:1 viewport).
+static void nativeLcdDims(int &w, int &h) {
+    w = vm ? vm->width() : g850::Machine::Width;
+    h = vm ? vm->height() : g850::Machine::MaxHeight;
+    if (w < 1) w = g850::Machine::Width;
+    if (h < 1) h = g850::Machine::MaxHeight;
+    if (w > W) w = W;
+    if (h > 101) h = 101; // keep the 1:1 panel between HUD (y=22) and legend (y=147)
+}
+static Geo currentGeo() {
+    if (st.scale == 0) return {16, 37, 288, 96};
+    if (st.scale == 1) return {0, 31, 320, 107};
+    int w = 144, h = 48;
+    nativeLcdDims(w, h);
+    return {(W - w) / 2, 22 + (125 - h) / 2, w, h};
+}
+// Pixel-exact LCD scaling: the largest integer block size that fits the viewport.
+// Every emulated dot maps to a uniform sc x sc block of physical pixels (1:1 dot
+// reproduction, no fractional stretch, no filtering).
+static int pixelExactScale(int lw, int lh, int w, int h) {
+    if (w < 1 || h < 1) return 1;
+    return std::max(1, std::min(lw / w, lh / h));
+}
+
 // ----------------------------------------------------------------- background ----
+static int g_bgScale = -1, g_bgPlastic = -1, g_bgLcdW = -1, g_bgLcdH = -1;
 static inline int clamp8(int v) { return v < 0 ? 0 : (v > 255 ? 255 : v); }
 static void rebuildBackground() {
     const Plastic &P = PLASTICS[st.plastic];
@@ -634,10 +666,10 @@ static void rebuildBackground() {
     bfill(0, 147, W, 1, P.dark);
     bfill(0, 148, W, 1, P.light);
 
-    int lx, ly, lw, lh;
-    if (st.scale == 0) { lx = 16; ly = 37; lw = 288; lh = 96; }
-    else if (st.scale == 1) { lx = 0; ly = 31; lw = 320; lh = 107; }
-    else { lx = 88; ly = 61; lw = 144; lh = 48; }
+    Geo bgGeo = currentGeo();
+    int lx = bgGeo.lx, ly = bgGeo.ly, lw = bgGeo.lw, lh = bgGeo.lh;
+    g_bgScale = st.scale; g_bgPlastic = st.plastic;
+    nativeLcdDims(g_bgLcdW, g_bgLcdH);
     bfill(lx - 4, ly - 4, lw + 8, 2, P.light);
     bfill(lx - 4, ly - 4, 2, lh + 8, P.light);
     bfill(lx - 4, ly + lh + 2, lw + 8, 2, P.dark);
@@ -654,13 +686,6 @@ static void rebuildBackground() {
         bfill(ax0, ay1, 8, 1, P.light); bfill(ax0, ay1 - 7, 1, 8, P.light);
         bfill(ax1 - 7, ay1, 8, 1, P.light); bfill(ax1, ay1 - 7, 1, 8, P.light);
     }
-}
-
-struct Geo { int lx, ly, lw, lh; };
-static Geo currentGeo() {
-    if (st.scale == 0) return {16, 37, 288, 96};
-    if (st.scale == 1) return {0, 31, 320, 107};
-    return {88, 61, 144, 48};
 }
 
 // ----------------------------------------------------------------- menu logic ----
@@ -1503,27 +1528,15 @@ static void drawLcd(const Theme &T, const Geo &g) {
         if (w < 1 || h < 1) return;
         vm->pixels(lcdDots);
         static int xs[240], ws[240], ys[64], hs[64];
-        if (st.scale == 0) {
-            // FIT: always the largest integer scale that fits (pixel-perfect,
-            // every LCD dot is a uniform sc x sc square; no fractional stretch)
-            int sc = std::max(1, std::min(g.lw / w, g.lh / h));
-            int ox = g.lx + (g.lw - w * sc) / 2;
-            int oy = g.ly + (g.lh - h * sc) / 2;
-            for (int dx = 0; dx < w; dx++) { xs[dx] = ox + dx * sc; ws[dx] = sc; }
-            for (int dy = 0; dy < h; dy++) { ys[dy] = oy + dy * sc; hs[dy] = sc; }
-        } else if (st.scale == 2) {
-            for (int dx = 0; dx < w; dx++) { xs[dx] = g.lx + dx; ws[dx] = 1; }
-            for (int dy = 0; dy < h; dy++) { ys[dy] = g.ly + dy; hs[dy] = 1; }
-        } else {
-            for (int dx = 0; dx < w; dx++) {
-                int sx = (dx * 320) / w, ex = ((dx + 1) * 320) / w;
-                xs[dx] = sx; ws[dx] = ex - sx;
-            }
-            for (int dy = 0; dy < h; dy++) {
-                int sy = (dy * 107) / h, ey = ((dy + 1) * 107) / h;
-                ys[dy] = g.ly + sy; hs[dy] = ey - sy;
-            }
-        }
+        // All scale modes are pixel-exact integer scales (1:1 LCD dots):
+        //   FIT  = largest integer scale inside the bezel viewport
+        //   WIDE = largest integer scale across the full 320 px width
+        //   1:1  = native dot-for-dot (sc = 1) in a panel sized to the LCD
+        int sc = (st.scale == 2) ? 1 : pixelExactScale(g.lw, g.lh, w, h);
+        int ox = g.lx + (g.lw - w * sc) / 2;
+        int oy = g.ly + (g.lh - h * sc) / 2;
+        for (int dx = 0; dx < w; dx++) { xs[dx] = ox + dx * sc; ws[dx] = sc; }
+        for (int dy = 0; dy < h; dy++) { ys[dy] = oy + dy * sc; hs[dy] = sc; }
         for (int dy = 0; dy < h; dy++) {
             const uint8_t *row = lcdDots + dy * w;
             for (int dx = 0; dx < w; dx++) {
@@ -1552,6 +1565,12 @@ static void drawLcd(const Theme &T, const Geo &g) {
 static void draw() {
     const Theme &T = THEMES[st.theme];
     const Plastic &P = PLASTICS[st.plastic];
+    {
+        int nw = 0, nh = 0;
+        nativeLcdDims(nw, nh);
+        if (g_bgScale != st.scale || g_bgPlastic != st.plastic || g_bgLcdW != nw || g_bgLcdH != nh)
+            rebuildBackground();
+    }
     Geo G = currentGeo();
     long long now = nowMs();
 
@@ -2239,6 +2258,17 @@ static int runSelfTest() {
     check(st.stripes, "DISPLAY stripes toggled ON");
     tap(KEY_ENTER);
     check(!st.stripes, "DISPLAY stripes toggled OFF");
+    // pixel-exact scaling: every LCD dot -> uniform sc x sc block (1:1 dot map)
+    check(pixelExactScale(288, 96, 144, 48) == 2, "PXSCALE G850V 144x48 FIT -> 2x");
+    check(pixelExactScale(288, 96, 120, 32) == 2, "PXSCALE X-07 120x32 FIT -> 2x");
+    check(pixelExactScale(288, 96, 156, 32) == 1, "PXSCALE PC-1600 156x32 FIT -> 1x (no fractional)");
+    check(pixelExactScale(288, 96, 240, 32) == 1, "PXSCALE PC-E500 240x32 FIT -> 1x (no fractional)");
+    check(pixelExactScale(288, 96, 192, 32) == 1, "PXSCALE PB-1000 192x32 FIT -> 1x (no fractional)");
+    check(pixelExactScale(288, 96, 156, 7) == 1, "PXSCALE PC-1500 156x7 FIT -> 1x");
+    check(pixelExactScale(288, 96, 144, 7) == 2, "PXSCALE PC-1211 144x7 FIT -> 2x");
+    check(pixelExactScale(320, 107, 156, 32) == 2, "PXSCALE PC-1600 156x32 WIDE -> 2x (312x64, integer)");
+    check(pixelExactScale(320, 107, 240, 32) == 1, "PXSCALE PC-E500 240x32 WIDE -> 1x (no fractional)");
+    check(pixelExactScale(320, 107, 144, 48) == 2, "PXSCALE G850V 144x48 WIDE -> 2x");
     tap(KEY_ESC);
     for (int i = 0; i < 4; i++) tap(KEY_DOWN);
     tap(KEY_ENTER);

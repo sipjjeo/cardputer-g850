@@ -1,8 +1,8 @@
 # Other PockEmul machines — porting roadmap
 
-Status of this document: **planning note** (v0.7.0 ships PC-G850V + PC-1500 + CANON X-07 +
-SHARP PC-1600 + SHARP PC-E500 + SHARP PC-1211; the remaining screenshot model, PB-1000, is
-listed in the MACHINE menu as `SOON`).
+Status of this document: **planning note** (v0.8.0 ships PC-G850V + PC-1500 + CANON X-07 +
+SHARP PC-1600 + SHARP PC-E500 + SHARP PC-1211 + a **PB-1000 preview**; PB-1000 is listed in
+the MACHINE menu as `7 PORTED` but its power-on LCD is still garbled, i.e. not usable yet).
 It lists what "other models" means inside PockEmul, what each family needs, and the
 order this project intends to port them onto Cardputer Zero.
 
@@ -24,7 +24,7 @@ keyboard matrix re-implemented Qt-free (the way `src/core/g850.cpp` and
 | SHARP PC-1245 / PC-1280 | SC61860 | own machine files | no | each model ROM |
 | **SHARP PC-1500 / PC-1500A (Tandy PC-2)** (ported in v0.3.0, `src/core/pc1500.cpp` + `lh5801.cpp`) | LH5801 | `cpu/lh5801.cpp` + `sharp/pc1500.cpp` 857 lines | no | PC-1500 ROM |
 | SHARP PC-E500 / E500S — **ported in v0.6.0**, `src/core/pce500.cpp` + `sc62015.h` + `sc62015_impl.inc` (SC62015 1.024 MHz, dual HD61102 LCD 240×32, 240×32 DOT LCD) | SC62015 | `cpu/sc62015.cpp` + `sharp/e500.cpp` | no | PC-E500 ROM (262144 B, PockEmul `s3.rom`) |
-| Casio PB-1000 / PB-2000C / FX-890P / FX-8000G / Z-1 | HD61700 / 80C188 | `cpu/hd61700.cpp`, `i80L188EB.cpp` | no | each model ROM |
+| Casio PB-1000 — **preview in v0.8.0** (`src/core/pb1000.cpp` + `hd61700.*` + `hd44352.*`; boot screen still garbled) / PB-2000C / FX-890P / FX-8000G / Z-1 | HD61700 / 80C188 | `cpu/hd61700.cpp`, `i80L188EB.cpp` | no | each model ROM |
 | HP-41 / HP-15C / 11C / 12C / 16C | HP Nut | `cpu/hpnut.cpp` | no | ROM |
 | TI-57/58C/59/74/95 | TMC0501 etc. | `cpu/tmc0501.cpp`, `ti57cpu.cpp` | no | ROM |
 | Epson HX-20, NEC PC-2001/2021, Panasonic RL-H1000, Tandy/TI/others | 6800 / 6502 / 8085 / x86 | `cpu/mc6800`, `m6502`, `i8085`, `i80x86` | no | ROM |

@@ -1,5 +1,5 @@
 #!/bin/sh
-# APPLaunch wrapper for PockEmul G850V port (pockemul-zero). Must stay LF-only with mode 755.
+# APPLaunch wrapper for PockEmul Zero (pockemul-zero) port (pockemul-zero). Must stay LF-only with mode 755.
 set -eu
 ROOT=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 CONF="${XDG_CONFIG_HOME:-$HOME/.config}/pockemul-zero/pockemul-zero.conf"
