@@ -266,7 +266,7 @@ static void drawCentered(const char *s, int y, uint16_t col) {
 }
 
 static void drawCenteredIn(const char *s, int x, int w, int y, uint16_t col) {
-    drawText(s, x + (w - textW(s)) / 2, y, col);
+    drawText(s, x + (w - textW(s) + 1) / 2, y, col); // round half up like JS Math.round
 }
 
 // ---------------- battery / settings / audio ----------------
@@ -1022,7 +1022,7 @@ static void drawChrome() {
     else if (g_fnDown) label = "FN";
     if (label) {
         int ctw = textW(label) + 8;
-        int ccx = (SCR_W - ctw) / 2;
+        int ccx = (SCR_W - ctw + 1) / 2; // round half up like JS Math.round
         fbFill(ccx, 1, ctw, 11, T.accent);
         drawText(label, ccx + 4, 3, DARK_TEXT);
     }
