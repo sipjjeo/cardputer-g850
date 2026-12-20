@@ -1,6 +1,7 @@
 # 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.18
 
-> **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.18.bin` — no ROM files included.** 🚫📼
+> **This release ships ONLY Cardputer ADV firmware — no ROM files included.** 🚫📼
+> Two assets: **`cardputer-adv-g850-v0.18-merged.bin`** (full flash image for offset **0x0**, use this with M5Burner / new or wiped devices) and `cardputer-adv-g850-v0.18.bin` (app-only, offset **0x10000** only).
 > SHARP PC-G850 series ROMs are copyrighted. Dump your own ROM from a device you legally own and put it in the microSD root as `G850.ROM`.
 
 ## ✨ What's new in fw0.18 — LCD scaling + anti-aliased dot rendering
@@ -15,11 +16,22 @@
 
 ## 📦 Flashing
 
-- **Cardputer ADV already flashed with this project (bootloader + partition table present)**:
-  ```bash
-  esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.18.bin
-  ```
-- **Brand-new device / full flash from scratch**: clone the repo and run `pio run -t upload` with PlatformIO (writes bootloader, partition table and firmware together).
+| Asset | Flash offset | What it is / when to use |
+|---|---|---|
+| `cardputer-adv-g850-v0.18-merged.bin` | **0x0** | **Recommended.** Complete image: bootloader (`0x0`) + partition table (`0x8000`) + OTA data (`0xe000`) + fw0.18 app (`0x10000`). Use with M5Burner's custom firmware, or after any other firmware (e.g. UIFlow) wiped the partition table. |
+| `cardputer-adv-g850-v0.18.bin` | 0x10000 | App-only. Only for devices that already carry this project's bootloader + partition table. **Never flash it at 0x0 — that overwrites the bootloader and the screen stays black.** |
+
+```bash
+# Full / merged image (0x0) — wipes NVS (settings back to defaults), ROM partition untouched
+esptool --chip esp32s3 write_flash 0x0 cardputer-adv-g850-v0.18-merged.bin
+# App-only update (0x10000)
+esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.18.bin
+```
+
+- M5Burner: pick the merged bin under "Custom / 自定义固件" and burn; it erases the whole chip, so afterwards copy `G850.ROM` to the microSD root again (or write it back to `0x410000`).
+- esptool with the merged bin ends at ~0xBC240, before `g850rom` (`0x410000`), so a ROM already in flash survives.
+- Merged image: 770,624 bytes (`0xBC240`), SHA-256 `96470ee8f8e776fe251452dd4700a8cd7951492cbc1b21d5c5f03322df10670d`.
+- PlatformIO alternative: clone the repo and run `pio run -t upload` (writes bootloader, partition table and firmware together).
 - Partition table for 8 MB flash: `nvs 0x9000/0x5000`, `otadata 0xe000/0x2000`, `app0 0x10000/0x400000`, `g850rom 0x410000/0x60000`, `storage 0x470000/0x390000`.
 
 ## 🔑 Quick start

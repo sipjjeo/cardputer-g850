@@ -135,7 +135,14 @@ pio run                                   # 编译 (~90s)
 pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 ```
 
-> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-g850/releases) 下载 `cardputer-adv-g850-v0.18.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.18.bin` 即可。
+> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-g850/releases) 下载（**都不含 ROM**）：
+>
+> | 资产 | 烧录地址 | 适用场景 |
+> |---|---|---|
+> | `cardputer-adv-g850-v0.18-merged.bin` | **0x0** | **推荐**：整合版（bootloader + 分区表 + OTA 数据 + 固件），M5Burner 自定义固件 / 全新或分区被擦过的机器。`esptool --chip esp32s3 write_flash 0x0 cardputer-adv-g850-v0.18-merged.bin` |
+> | `cardputer-adv-g850-v0.18.bin` | 0x10000 | 仅 app，只给已有本工程 bootloader + 分区表的机器做更新：`esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.18.bin` |
+>
+> ⚠️ 纯固件（不带 `merged`）**不能**刷到 0x0，会覆盖 bootloader 导致黑屏。整合版只写到 0x10000+固件末尾，不碰 `0x410000` 的 ROM 分区；用 M5Burner 整片擦除后再刷的，需要重新放 `G850.ROM` 到 SD 根目录（或单独写回 `0x410000`）。
 
 配置都在 [`platformio.ini`](platformio.ini)：
 
