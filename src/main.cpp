@@ -21,6 +21,7 @@
 #include <esp_system.h>
 #include <cstdio>
 #include <cstring>
+#include <cstdarg>
 
 #include "core/g850.h"
 #include "font5x7.h"
@@ -31,11 +32,17 @@ static constexpr int SCR_H = 135;
 static constexpr int LCD_W = 144;
 static constexpr int LCD_H = 48;
 static constexpr uint8_t CFGVER = 2;
-static const char *FW_VER = "0.17";
+static const char *FW_VER = "0.17.1";
 
 static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return uint16_t(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
 }
+
+// LovyanGFX 16-bit sprite stores swap565 (byte-swapped RGB565); a plain rgb()
+// value must be swapped on the way in and back on the way out. Direct g_fb
+// writes must use fbStore()/fbLoad() to match what fillSprite/fillRect produce.
+static inline uint16_t fbStore(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
+static inline uint16_t fbLoad(uint16_t c) { return (uint16_t)((c >> 8) | (c << 8)); }
 
 // ---------------- themes / plastics (values identical to PockEmul Zero v0.8.0) ----------------
 struct Theme {
@@ -162,7 +169,7 @@ static inline const Theme &TH() { return THEMES[g_cfg.theme]; }
 
 // ---------------- framebuffer primitives (direct RGB565) ----------------
 static inline void fbPixel(int x, int y, uint16_t c) {
-    if ((unsigned)x < (unsigned)SCR_W && (unsigned)y < (unsigned)SCR_H) g_fb[y * SCR_W + x] = c;
+    if ((unsigned)x < (unsigned)SCR_W && (unsigned)y < (unsigned)SCR_H) g_fb[y * SCR_W + x] = fbStore(c);
 }
 
 static void fbFill(int x, int y, int w, int h, uint16_t c) {
@@ -171,9 +178,10 @@ static void fbFill(int x, int y, int w, int h, uint16_t c) {
     if (x + w > SCR_W) w = SCR_W - x;
     if (y + h > SCR_H) h = SCR_H - y;
     if (w <= 0 || h <= 0) return;
+    const uint16_t sc = fbStore(c);
     for (int yy = y; yy < y + h; yy++) {
         uint16_t *p = g_fb + yy * SCR_W + x;
-        for (int i = 0; i < w; i++) p[i] = c;
+        for (int i = 0; i < w; i++) p[i] = sc;
     }
 }
 
@@ -196,14 +204,14 @@ static void fbBlend(int x, int y, int w, int h, uint8_t cr, uint8_t cg, uint8_t 
     for (int yy = y; yy < y + h; yy++) {
         uint16_t *p = g_fb + yy * SCR_W + x;
         for (int xx = 0; xx < w; xx++) {
-            uint16_t c = p[xx];
+            uint16_t c = fbLoad(p[xx]);
             int r = (c >> 11) & 31; r = (r << 3) | (r >> 2);
             int g = (c >> 5) & 63;  g = (g << 2) | (g >> 4);
             int b = c & 31;         b = (b << 3) | (b >> 2);
             r = (r * ia + ra) / 255;
             g = (g * ia + ga) / 255;
             b = (b * ia + ba) / 255;
-            p[xx] = rgb((uint8_t)r, (uint8_t)g, (uint8_t)b);
+            p[xx] = fbStore(rgb((uint8_t)r, (uint8_t)g, (uint8_t)b));
         }
     }
 }
@@ -218,11 +226,11 @@ static void fbDarken(int x, int y, int w, int h, int keep) {
     for (int yy = y; yy < y + h; yy++) {
         uint16_t *p = g_fb + yy * SCR_W + x;
         for (int xx = 0; xx < w; xx++) {
-            uint16_t c = p[xx];
+            uint16_t c = fbLoad(p[xx]);
             int r = (c >> 11) & 31; r = ((r << 3) | (r >> 2)) * keep >> 8;
             int g = (c >> 5) & 63;  g = ((g << 2) | (g >> 4)) * keep >> 8;
             int b = c & 31;         b = ((b << 3) | (b >> 2)) * keep >> 8;
-            p[xx] = rgb((uint8_t)r, (uint8_t)g, (uint8_t)b);
+            p[xx] = fbStore(rgb((uint8_t)r, (uint8_t)g, (uint8_t)b));
         }
     }
 }
@@ -968,7 +976,7 @@ static void drawBackdrop() {
             if (r < 0) r = 0; else if (r > 255) r = 255;
             if (g < 0) g = 0; else if (g > 255) g = 255;
             if (b < 0) b = 0; else if (b > 255) b = 255;
-            row[x] = rgb((uint8_t)r, (uint8_t)g, (uint8_t)b);
+            row[x] = fbStore(rgb((uint8_t)r, (uint8_t)g, (uint8_t)b));
         }
     }
     fbFill(0, 0, SCR_W, 1, P.light);
@@ -1577,16 +1585,48 @@ static void dumpShot() {
     Serial.println();
 }
 
+// HWCDC on ESP32-S3 can return a short write when its 256-byte TX ring is under
+// host backpressure (the SerialStream wrapper ignores it). Pump in 64-byte
+// chunks (one USB packet) and retry so the 64.8 KB frame is never truncated.
+static void txWriteAll(const uint8_t *p, size_t n) {
+    uint32_t t0 = millis();
+    while (n) {
+        size_t chunk = n > 64 ? 64 : n;
+        size_t w = Serial.write(p, chunk);
+        if (w == 0) {
+            if (millis() - t0 > 10000) return;
+            delay(1);
+            continue;
+        }
+        p += w;
+        n -= w;
+        t0 = millis();
+    }
+}
+
+// short printf that pumps bytes through txWriteAll so HWCDC backpressure never drops a line
+static void diagPrintf(const char *fmt, ...) {
+    char buf[160];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    txWriteAll((const uint8_t *)buf, strlen(buf));
+}
+
 // raw RGB565LE dump of the 240x135 canvas: header line + 64800 bytes (for pixel-exact screenshots)
 static void dumpColorShot() {
-    Serial.print("SHOTC2 240 135 RGB565LE\n");
-    uint8_t row[SCR_W * 2];
+    static const uint8_t hdr[] = "SHOTC2 240 135 RGB565LE\n";
+    g_lastStatusPrint = millis(); // keep periodic STAT lines out of the raw frame stream
+    txWriteAll(hdr, sizeof(hdr) - 1);
+    uint16_t row[SCR_W];
     for (int y = 0; y < SCR_H; y++) {
-        memcpy(row, g_fb + y * SCR_W, sizeof(row));
-        Serial.write(row, sizeof(row));
+        const uint16_t *src = g_fb + y * SCR_W;
+        for (int x = 0; x < SCR_W; x++) row[x] = fbLoad(src[x]); // host expects plain RGB565LE
+        txWriteAll((const uint8_t *)row, sizeof(row));
+        Serial.flush();
     }
-    Serial.println();
-    Serial.println("ENDC2");
+    txWriteAll((const uint8_t *)"\nENDC2\n", 7);
 }
 
 static void runBench() {
@@ -1765,6 +1805,26 @@ static void serialCommands() {
                 render();
                 Serial.printf("[CMD] esc -> page=%d\n", (int)g_page);
             }
+        } else if (c == 'z') { // diagnostic: buffer consistency self-test
+            diagPrintf("[DIAG] heap=%u psram=%u fb=%p canvas=%dx%d spriteDepth=%04X panelDepth=%04X panel=%dx%d\n",
+                       (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), (void *)g_fb,
+                       (int)g_canvas->width(), (int)g_canvas->height(),
+                       (unsigned)g_canvas->getColorDepth(), (unsigned)M5.Display.getColorDepth(),
+                       (int)M5.Display.width(), (int)M5.Display.height());
+            const int mid = 120 * SCR_W + 67;
+            // pass 1: direct g_fb write (stored swapped) -> red
+            for (int i = 0; i < SCR_W * SCR_H; i++) g_fb[i] = fbStore(0xF800);
+            g_canvas->pushSprite(0, 0);
+            diagPrintf("[DIAG] red-direct : fb0=%04X fbMid=%04X readPx00=%04X readPxMid=%04X (expect fb=00F8 readPx=F800)\n",
+                       g_fb[0], g_fb[mid], g_canvas->readPixel(0, 0), g_canvas->readPixel(120, 67));
+            delay(500);
+            // pass 2: canvas method -> green
+            g_canvas->fillSprite(0x07E0);
+            g_canvas->pushSprite(0, 0);
+            diagPrintf("[DIAG] green-canv: fb0=%04X fbMid=%04X readPx00=%04X readPxMid=%04X (expect fb=E007 readPx=07E0)\n",
+                       g_fb[0], g_fb[mid], g_canvas->readPixel(0, 0), g_canvas->readPixel(120, 67));
+            delay(500);
+            render();
         }
     }
 }
@@ -1782,11 +1842,12 @@ void setup() {
     M5Cardputer.begin(cfg, true);
     Serial.begin(115200);
     Serial.setRxBufferSize(8192); // HWCDC default RX queue is only 256 bytes (would drop upload bursts)
+    Serial.setTxBufferSize(4096); // enlarge TX ring so 64.8 KB frame dumps don't hit host backpressure bail-out
     delay(150);
     if (M5.Display.width() != SCR_W || M5.Display.height() != SCR_H) M5.Display.setRotation(1);
-    Serial.printf("\n[BOOT] Cardputer-ADV G850 emu fw%s (Zero v0.8.0 UI) board=%d display=%dx%d heap=%u rst=%d\n",
+    Serial.printf("\n[BOOT] Cardputer-ADV G850 emu fw%s (Zero v0.8.0 UI) board=%d display=%dx%d heap=%u psram=%u rst=%d\n",
                   FW_VER, (int)M5.getBoard(), (int)M5.Display.width(), (int)M5.Display.height(), (unsigned)ESP.getFreeHeap(),
-                  (int)esp_reset_reason());
+                  (unsigned)ESP.getFreePsram(), (int)esp_reset_reason());
 
     loadSettings();
 
