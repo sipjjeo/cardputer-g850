@@ -42,18 +42,18 @@
 
 ## 🤩 这玩意儿能干嘛
 
-- 🖥️ **1:1 像素液晶**：144×48 的 G850 玻璃在 `(48,42)` 以**整数倍**缩放居中显示（`FIT INT` 与 `1:1 PX` 在 ADV 上都是 1×），一个像素都不糊、不拉伸，旧的 ×1.667 非整数 FIT 档已彻底删除 😌
+- 🖥️ **LCD 三档缩放 + 抗锯齿渲染**（fw 0.18）：`FIT 5:3`（240×80，满宽，1.67×）、`FIT 3:2`（216×72，四边斜边完整，1.5×）、`1X PIXEL`（144×48，真 1:1 点对点）。非整数档用**面积覆盖率抗锯齿上采样**：每个目标像素 = 其覆盖的源像素点阵面积，在 LCD 背景色与前景色之间插值 256 级，字笔画粗细均匀、斜边平滑，不再是 2-2-1 的锯齿阶梯 😌
 - 📟 **三段式 HUD（对齐 Zero）**：顶条 = 信号点 + `G850V` 机型 tag + 模式芯片（BASIC/RUN/PRO/TEXT/CASL）+ 居中 `MENU` 徽章 + 实测速度 + 电量百分比；底栏 = 当前页按键图例（ERROR 画面时变成 `ERROR  PRESS ENTER TO CLEAR`）
 - 🪟 **9 项 ROOT 菜单**：`MACHINE / THEME / DISPLAY / KEYMAP / SPEED / AUDIO / DEVICES / SYSTEM / ABOUT`，选中项右侧实时说明；MACHINE 列表（1 PORTED，其余 6 项 `- SOON`）→ MACHINE DETAIL → SWITCH / REBOOT 确认框 → ROM 指南页，一整套都有
 - 🎨 **6 主题 × 3 塑料**：主题 `PHOSPHOR` `AMBER` `ICE` `VIOLET` `CRIMSON` `MONO`，塑料 `GRAPHITE` `BEIGE` `SMOKE`；进 THEME 页后移动焦点即实时预览，NVS 自动记住
-- ⚙️ **DISPLAY**：`LCD SCALE`（FIT INT ↔ 1:1 PX）、`LCD STRIPES` LCD 扫描线、`GRID 8PX` 调试网格（叠在最上层）
+- ⚙️ **DISPLAY**：`LCD SCALE`（FIT 5:3 / FIT 3:2 / 1X PIXEL）、`LCD STRIPES` LCD 扫描线、`GRID 8PX` 调试网格（叠在最上层）
 - ⏱️ **SPEED**：`1.00X / 1.50X / 2.00X / 3.00X / 5.00X` 五档节流目标 + `PAUSE`；顶栏永远显示实测 EMA 倍率。⚠️ 实话说：ADV 无 PSRAM，模拟器算力上限约 **0.8× 实时**，所以 2.00X–5.00X 实际都被硬件卡在上限，只有 `1.00X` 和 `PAUSE` 有真实节流意义
 - 🔊 **AUDIO**：`MUTE` / `VOLUME`（0–10）/ `BEEP SOUND`，G850 的 BEEP → M5.Speaker，运行 `BEEP 3` 真的会「哔」🎵
 - 🔌 **DEVICES**：`SIO LINK` / `SIO BAUD`（1200 / 2400 / 4800 / 9600）；`CE-126P` 打印机、`CE-152` 磁带机显示 `SOON`（需 PockEmul 核心）
 - 💾 **microSD 导入 ROM**：ROM 指南页按 `R` 重扫 SD（找 `/G850.ROM`、`/PC-G850V.ROM`、`/G850/`），找到后自动刷写 `g850rom` 分区并重启，永久 XIP
 - ⌨️ **完整 82 键映射**（见下表），另加宿主机组合键：长按 `ESC` **700ms** 呼出/关闭菜单（任意页面，带进度条）、`Fn+Enter` 开关菜单、`Fn+Space` 切 LCD 缩放、`Fn+Shift` 切主题、菜单内 `Fn+; , . /` 当方向键、`Enter` 确认、`ESC` 返回
 - 🤡 **贴心的 ERROR 10 救援**：真机 ROM 在 RUN 模式下 `BEEP` 不带参数会报 ERROR 10 然后不认键；本固件检测到 ERROR 画面时，**再按一次回车 = 自动按 CLS** 满血复活
-- 🛠️ **串口调试**（115200）：`m` 菜单、`d` 菜单页循环、`c` 真彩抓屏（`SHOTC2` 240×135 RGB565 原始帧 64800 字节）、`s` 1-bit 抓屏、`k`+键码 注入、`b` 跑分、`W` 串口传 ROM、`v` 缩放 / `t` 主题 / `p` 塑料 / `x` 条纹 / `g` 网格
+- 🛠️ **串口调试**（115200）：`m` 菜单、`d` 菜单页循环、`c` 真彩抓屏（`SHOTC2` 240×135 RGB565 原始帧 64800 字节）、`s` 1-bit 抓屏、`k`+键码 注入、`b` 跑分、`W` 串口传 ROM、`v` 缩放 / `t` 主题 / `p` 塑料 / `x` 条纹 / `g` 网格、`q` LCD 视口像素统计、`z` 帧缓冲字节序自检
 
 ## 📸 主题 & 菜单画廊
 
@@ -120,12 +120,12 @@ ROOT 主机菜单（9 项，右侧是当前项的说明）：
 |---|---|
 | 长按 `ESC`（700ms，任意状态） | 开关主机菜单（显示进度条；G850 卡死也能逃出来） |
 | `Fn + Enter` | 打开 / 关闭主机菜单 |
-| `Fn + Space` | 切换 LCD 缩放：`FIT INT` ↔ `1:1 PX`（ADV 上都是 1×，立即存 NVS） |
+| `Fn + Space` | 循环 LCD 缩放：`FIT 5:3` → `FIT 3:2` → `1X PIXEL`（立即存 NVS） |
 | `Fn + Aa`（Shift） | 循环切换 6 套主题 🎨 |
 | 菜单内 `Fn+;` `Fn+,` `Fn+.` `Fn+/` | 方向键（↑↓ 移动焦点，←→ 在选项行改值 / 切 Tab） |
 | 菜单内 `Enter` / `ESC`（短按） | 确认 / 返回 |
 
-> 📐 `FIT INT` 在 Zero（320×170 屏、170 LCD 视口）上会算成 2× 整数放大；ADV 的 240×135 屏放 144×48 LCD 只能 1×，所以两档都是 1:1 像素。**没有**任何非整数缩放。
+> 📐 ADV 的 240×135 屏（LCD 视口高 102，y=15..116）放 144×48 点阵：`FIT 5:3` 放大到 240×80（1.67×，满宽，按整屏宽居中，y=26）、`FIT 3:2` 放大到 216×72（1.5×，四周斜边框完整，y=30）、`1X PIXEL` 原始 144×48（y=42）。前两档逐像素做面积覆盖率插值（抗锯齿），`1X PIXEL` 是严格点对点。Zero（320×170 屏）仍保留 2×/2.22×/1× 三档最近邻。
 
 ## 🔧 编译 & 烧录（PlatformIO）
 
@@ -166,10 +166,10 @@ pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 - 主循环按 8MHz Z80 实时配速（8 cycles/µs × 档位倍率），实测跑到 ~0.8× 实时，顶条实时显示速度 EMA
 - 主机 UI 直接写 `M5Canvas` sprite 的 RGB565 缓冲：自写 `fbPixel/fbFill/fbFrame/fbBlend/fbDarken`，5×7 像素字形一律 1×（x 步进 6），塑料底纹用与设计原型同款 LCG 逐帧噪声
 - 页面状态机 15 个页面：`MAIN / ROOT / MACH / MDETAIL / MCONFIRM / MROM / THEME / DISPLAY / KEYMAP / SPEED / AUDIO / DEVICES / SYSTEM / ABOUT / QUIT`；菜单打开时暂停模拟器并释放 G850 按键；`REBOOT DEVICE?` 默认焦点是 `NO`（防误触），`SWITCH MACHINE` 默认 `CANCEL`
-- 设置存 NVS `g850` 命名空间 `cfgver=2`（`theme / plastic / scale / speed / volume / stripes / grid / paused / muted / beep / baud`）；从 v0.16 升级时自动把旧 `view` 迁移为 `FIT INT` 并清掉旧键
+- 设置存 NVS `g850` 命名空间 `cfgver=3`（`theme / plastic / scale / speed / volume / stripes / grid / paused / muted / beep / baud`）；从旧版升级自动迁移：v0.17（cfgver 2）的 `scale=1`（1:1 PX）→ 新模式 `2`（1X PIXEL），其余 → `0`（FIT 5:3）；v0.16 及更早的旧 `view` 键清掉并落到 `0`
 - 键盘走 `M5Cardputer.Keyboard.keyList()`（TCA8418 + G11 中断），边沿检测 + `g_cellKey` 锁存按下时的 G850 键码保证释放能对上
-- 渲染：`M5Canvas` 240×135 16bpp sprite，主循环约 20fps 刷一次，整个 UI 每帧重绘
-- 串口调试命令（115200）：`m` 菜单、`d` 菜单页循环、`s` 1-bit 截图、`c` 真彩截图（`SHOTC2 240 135 RGB565LE` + 64800 字节原始帧）、`k`+字节 注入 G850 键码、`t` 主题、`v` 缩放、`p` 塑料、`x` 条纹、`g` 网格、`b` 跑分、`W` 上传 ROM
+- 渲染：`M5Canvas` 240×135 16bpp sprite，主循环约 20fps 刷一次，整个 UI 每帧重绘；LCD 视口按 `lcdGeo()`（`FIT 5:3` 240×80@(0,26) / `FIT 3:2` 216×72@(12,30) / `1X PIXEL` 144×48@(48,42)）用 `AxisSpan` 逐轴覆盖率映射渲染，非整数档走 256 级 `lcdBg→lcdFg` LUT 抗锯齿（每像素最多跨 2×2 源点，权重 1/256 定点）；条纹按源列等比映射
+- 串口调试命令（115200）：`m` 菜单、`d` 菜单页循环、`s` 1-bit 截图、`c` 真彩截图（`SHOTC2 240 135 RGB565LE` + 64800 字节原始帧）、`k`+字节 注入 G850 键码、`t` 主题、`v` 缩放（FIT 5:3 → FIT 3:2 → 1X PIXEL）、`p` 塑料、`x` 条纹、`g` 网格、`q` LCD 视口像素统计、`z` 帧缓冲字节序自检、`b` 跑分、`W` 上传 ROM
 - 主机侧像素验收：用 g++ + 桩 HAL 编译同一份 `src/main.cpp`，把 15 个页面 + 6 主题×3 塑料 + 条纹/网格共 37 帧与设计原型（换成同一字库、同一状态）逐像素比对，除 RGB565 量化误差（≤7/255）外 0 差异
 
 目录速览：
@@ -189,8 +189,8 @@ docs/img/                 README 截图（由固件渲染输出）
 **Q: 我输入 `beep` 回车后屏幕写着 `ERROR 10`，然后按回车/字母都没反应，是不是卡死了？😱**
 A: 没死，这是真机 PC-G850 的 ROM 本色出演 🤡。RUN 模式里 `BEEP` 必须带参数（如 `BEEP 3`），单写 `BEEP` 就是语法错误 ERROR 10；真机报错后会忽略所有普通键，直到按 CLS 才清屏。本固件专门做了救援：**报错后再按一次回车 = 自动按 CLS**，底栏会闪 `ERROR  PRESS ENTER TO CLEAR` 提示。也可以按 `Fn+E`（CLS）或 `Fn+,`（召回上一行）。
 
-**Q: 屏幕两边为啥不铺满？不能全屏吗？**
-A: 144×2 = 288 > 240，物理上塞不下，所以 LCD 保持 1:1 居中，四周改成塑料颗粒底纹 + 顶条 + 底栏。ADV 上不提供非整数缩放。
+**Q: 屏幕两边为啥不铺满？能变大吗？**
+A: 能！fw 0.18 起有三档缩放：`FIT 5:3`（240×80，满宽 1.67×）、`FIT 3:2`（216×72，斜边完整 1.5×，默认推荐）、`1X PIXEL`（144×48 原始点对点）。前两档是面积覆盖率抗锯齿插值，字大且平滑；菜单 `DISPLAY → LCD SCALE` 或 `Fn+Space` 随时切。整数 2× 需要 288 宽，240 的屏幕物理上塞不下，所以不给整数档。
 
 **Q: 为什么一开机显示 `MEMORY CLEAR O.K.? (Y/N)`？**
 A: 这是真机 ROM 的正常开机流程：按 `Y`（Y 键），再按空格或其他键就进 RUN 模式啦。
@@ -202,7 +202,7 @@ A: 短按 `ESC`（G850 的 BRK/ON 键），或者菜单 → `SYSTEM` → `SOFT R
 A: 能！ROM 里的 BASIC、C 编译器（CASL 等）都是原汁原味的，换个模式（`Fn+Q` BASIC / `Fn+W` TEXT）就行 —— 条件是你有个好使的脑子和一双手指 🤓。
 
 **Q: 升级固件会丢我 v0.16 的主题/视图设置吗？**
-A: 不会，都在 NVS 的 `g850` 命名空间里；升级到 `cfgver=2` 时主题保留，旧 `view` 自动迁移为 `FIT INT`（v0.17 已删除旧 FIT×1.667 档）。除非你 `pio run -t erase` 💣。
+A: 不会，都在 NVS 的 `g850` 命名空间里；升级到 `cfgver=3` 时主题、塑料、音量等都保留，缩放自动迁移（v0.17 的 `1:1 PX` → `1X PIXEL`，`FIT INT` → `FIT 5:3`），v0.16 的旧 `view` 键会被清掉。除非你 `pio run -t erase` 💣。
 
 **Q: SPEED 选 5.00X 怎么也没变快？**
 A: 顶栏显示的是实测速度；ADV 这块芯片（无 PSRAM）的模拟器上限就在 ~0.8× 实时附近，5 档只是节流目标，超过硬件上限的档位只是一样的满速。想省电/降温可以调低档位或 `PAUSE`。

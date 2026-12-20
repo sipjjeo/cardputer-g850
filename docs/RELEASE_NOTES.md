@@ -1,4 +1,20 @@
-# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.17
+# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.18
+
+> **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.18.bin` — no ROM files included.** 🚫📼
+> SHARP PC-G850 series ROMs are copyrighted. Dump your own ROM from a device you legally own and put it in the microSD root as `G850.ROM`.
+
+## ✨ What's new in fw0.18 — LCD scaling + anti-aliased dot rendering
+
+- 🔍 **Three real LCD scale modes** on the 240×135 panel (144×48 dot matrix): `FIT 5:3` = 240×80 full width @ (0,26) · `FIT 3:2` = 216×72 with complete bevel @ (12,30) · `1X PIXEL` = 144×48 true 1:1 @ (48,42). In fw0.17 both modes collapsed to 1×; now `Fn+Space`, `DISPLAY → LCD SCALE`, and serial `v` really change the viewport, and the DISPLAY page prints the live `VIEWPORT: 144X48 @ 1.7X (0,26)` line.
+- 🪄 **Area-coverage anti-aliasing** for the fractional modes: every destination pixel is the area-weighted coverage of the source dots it spans (≤ 2×2 source dots, 1/256 fixed-point weights), blended between `lcdBg` and `lcdFg` through a 256-level LUT. Glyph strokes stay even and diagonals turn smooth instead of the 2-2-1 nearest-neighbour staircase; `1X PIXEL` stays exact point-to-point.
+- 🧱 **Bevel & stripes follow the viewport**: the plastic light/dark bevel and dark inner frame are drawn around the scaled rect (side bevels clipped automatically in full-width mode); scanline stripes map per source column so they stay uniform at any scale.
+- 💾 **NVS `cfgver=3`**: migration from v0.17 (`cfgver 2`): `scale=1` (1:1 PX) → `2` (1X PIXEL), everything else → `0` (FIT 5:3); fw ≤ 0.16 `view` still maps to FIT 5:3.
+- ✅ Verified on real hardware (COM8, ST7789V2): all three modes captured pixel-exact from the live framebuffer, `q` self-check reports the expected viewport geometry, `z` buffer-order self-test still passes.
+- 🩹 Includes fw0.17.1 fixes from the previous build tag: `fbStore/fbLoad` byte-order (green/purple noise on real panel), `txWriteAll` 64-byte chunked TX ring handling, `z` buffer self-test.
+- Carry-over from fw0.17: new three-band 240×135 host UI aligned with PockEmul Zero v0.8.0, 9-item ROOT menu, 6 themes × 3 plastics, SPEED/AUDIO/DEVICES/SYSTEM/ABOUT pages, ERROR 10 rescue, SD ROM import, SIO bridge.
+
+---
+# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.17 (previous)
 
 > **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.17.bin` — no ROM files included.** 🚫📼
 > SHARP PC-G850 series ROMs are copyrighted. Dump your own ROM from a device you legally own and put it in the microSD root as `G850.ROM`.

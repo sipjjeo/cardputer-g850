@@ -7,9 +7,12 @@
 // fw 0.17: host UI re-aligned with PockEmul Zero v0.8.0
 //   - 240x135 layout: top bar 14px / LCD viewport 102px / legend bar 16px, 8px grid
 //   - 6 screen themes + 3 plastic finishes (same values as Zero v0.8.0), 5x7 font at 1x only
-//   - integer-only LCD scaling (FIT INT / 1:1 PX), LCD stripes, grid debug overlay
-//   - 9-page ROOT menu: MACHINE THEME DISPLAY KEYMAP SPEED AUDIO DEVICES SYSTEM ABOUT
-//   - NVS namespace "g850", cfgver 2 (old "view" key migrated to FIT INT)
+//   - LCD stripes, grid debug overlay; 9-page ROOT menu: MACHINE THEME DISPLAY KEYMAP SPEED
+//     AUDIO DEVICES SYSTEM ABOUT
+// fw 0.18: LCD viewport scaling + high-quality dot rendering
+//   - 3 scale modes: FIT 5:3 (240x80, full width) / FIT 3:2 (216x72) / 1X PIXEL (144x48, 1:1)
+//   - fractional modes use area-coverage anti-aliased upscaling (smooth, even glyph strokes)
+//   - NVS namespace "g850", cfgver 3 (v2 scale 1 "1:1 PX" migrates to mode 2)
 
 #include <Arduino.h>
 #include <M5Cardputer.h>
@@ -31,8 +34,8 @@ static constexpr int SCR_W = 240;
 static constexpr int SCR_H = 135;
 static constexpr int LCD_W = 144;
 static constexpr int LCD_H = 48;
-static constexpr uint8_t CFGVER = 2;
-static const char *FW_VER = "0.17.1";
+static constexpr uint8_t CFGVER = 3;
+static const char *FW_VER = "0.18";
 
 static constexpr uint16_t rgb(uint8_t r, uint8_t g, uint8_t b) {
     return uint16_t(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | (b >> 3));
@@ -100,11 +103,11 @@ static bool g_sdOk = false;
 static char g_sdRomName[32] = "";
 static char g_sdRomPath[48] = "";
 
-// settings (NVS namespace "g850", cfgver 2)
+// settings (NVS namespace "g850", cfgver 3)
 struct Settings {
     uint8_t theme;    // 0..5
     uint8_t plastic;  // 0..2
-    uint8_t scale;    // 0 = FIT INT, 1 = 1:1 PX
+    uint8_t scale;    // 0 = FIT 5:3, 1 = FIT 3:2, 2 = 1X PIXEL
     uint8_t speed;    // 0..4
     uint8_t volume;   // 0..10
     bool stripes;
@@ -318,7 +321,11 @@ static void loadSettings() {
     g_cfg.theme = p.getUChar("theme", 0);
     g_cfg.plastic = p.getUChar("plastic", 0);
     if (ver >= 2) g_cfg.scale = p.getUChar("scale", 0);
-    else g_cfg.scale = 0; // fw <= 0.16 stored "view" (0/1/2) -> migrate to FIT INT
+    else g_cfg.scale = 0; // fw <= 0.16 stored "view" (0/1/2) -> migrate to FIT 5:3
+    if (ver < 3) {
+        // v2: 0 = FIT INT (1x), 1 = 1:1 PX (1x) -> v3: 2 = 1X PIXEL
+        g_cfg.scale = (g_cfg.scale == 1) ? 2 : 0;
+    }
     g_cfg.stripes = p.getBool("stripes", false);
     g_cfg.grid = p.getBool("grid", false);
     g_cfg.speed = p.getUChar("speed", 2);
@@ -331,7 +338,7 @@ static void loadSettings() {
     if (g_cfg.plastic >= PLASTIC_COUNT) g_cfg.plastic = 0;
     if (g_cfg.speed > 4) g_cfg.speed = 2;
     if (g_cfg.volume > 10) g_cfg.volume = 6;
-    if (g_cfg.scale > 1) g_cfg.scale = 0;
+    if (g_cfg.scale > 2) g_cfg.scale = 0;
     bool baudOk = false;
     for (int i = 0; i < 4; i++) if (BAUDS[i] == g_cfg.baud) baudOk = true;
     if (!baudOk) g_cfg.baud = 1200;
@@ -664,7 +671,7 @@ static const char *ROOT_ITEMS[9] = {"MACHINE", "THEME", "DISPLAY", "KEYMAP", "SP
 static const char *ROOT_DETAIL[9][4] = {
     {"SELECT MACHINE", "ROM IMAGE ON SD", "SWITCH = COLD BOOT", "ENTER TO OPEN"},
     {"6 SCREEN THEMES", "3 PLASTIC FINISHES", "LIVE PREVIEW", "ENTER TO OPEN"},
-    {"LCD SCALE", "FIT INT / 1:1 PX", "LCD STRIPES ON/OFF", "GRID 8PX (DEBUG)"},
+    {"LCD SCALE", "FIT 5:3 / 3:2 / 1X", "LCD STRIPES ON/OFF", "GRID 8PX (DEBUG)"},
     {"BASE + FN LAYERS", "HOST KEY COMBOS", "L/R SWITCH TAB", "READ ONLY"},
     {"CPU PACING SPEED", "5 STEPS + PAUSE", "REAL SPEED IN TOP BAR", "L/R TO CHANGE"},
     {"MUTE / VOLUME", "BEEP SOUND", "I2S ES8311 OUT", "L/R TO CHANGE"},
@@ -741,9 +748,13 @@ static void rescanRom() {
     }
 }
 
+static const char *SCALE_LABELS[3] = {"FIT 5:3", "FIT 3:2", "1X PIXEL"};
+
 static void changeDisplay(int dir) {
-    (void)dir;
-    if (g_sel == 0) g_cfg.scale ^= 1;
+    if (g_sel == 0) {
+        int s = (int)g_cfg.scale + (dir >= 0 ? 1 : -1);
+        g_cfg.scale = (uint8_t)((s % 3 + 3) % 3);
+    }
     else if (g_sel == 1) g_cfg.stripes = !g_cfg.stripes;
     else g_cfg.grid = !g_cfg.grid;
     saveSettings();
@@ -952,11 +963,17 @@ static bool screenHasError() {
 }
 
 // ---------------- rendering ----------------
-static int lcdScale() {
-    if (g_cfg.scale == 1) return 1;
-    int sx = SCR_W / LCD_W, sy = 102 / LCD_H;
-    int sc = sx < sy ? sx : sy;
-    return sc < 1 ? 1 : sc;
+// LCD viewport geometry per scale mode (144x48 dots):
+//   0 FIT 5:3  -> 240x80  full width, maximum size readable on 240x135
+//   1 FIT 3:2  -> 216x72  centered with the full bevel frame visible
+//   2 1X PIXEL -> 144x48  true 1:1 dots (zero scaling)
+struct LcdGeo { int lx, ly, lw, lh; };
+static LcdGeo lcdGeo() {
+    switch (g_cfg.scale) {
+        case 1:  return {12, 30, 216, 72};
+        case 2:  return {48, 42, 144, 48};
+        default: return {0, 26, 240, 80};
+    }
 }
 
 static void drawBackdrop() {
@@ -1036,14 +1053,92 @@ static void drawChrome() {
     }
 }
 
+// One axis of the dst->src coverage mapping. Each destination pixel covers the
+// source interval [a, b) in 1/256ths of a source pixel; since every scale here is
+// >= 1 the interval can touch at most two source pixels (s0, s0+1).
+struct AxisSpan { uint8_t i0, i1; uint16_t w0, w1, sum; };
+
+static void buildAxisMap(AxisSpan *m, int nDst, int nSrc) {
+    for (int d = 0; d < nDst; d++) {
+        int a = (d * nSrc * 256) / nDst;
+        int b = ((d + 1) * nSrc * 256) / nDst;
+        int s0 = a >> 8;
+        int bound = (s0 + 1) << 8;
+        int w0 = (b < bound ? b : bound) - a;
+        int w1 = (b > bound) ? (b - bound) : 0;
+        if (s0 + 1 >= nSrc) w1 = 0;
+        m[d].i0 = (uint8_t)s0;
+        m[d].i1 = (uint8_t)(s0 + 1 < nSrc ? s0 + 1 : s0);
+        m[d].w0 = (uint16_t)w0;
+        m[d].w1 = (uint16_t)w1;
+        m[d].sum = (uint16_t)(w0 + w1);
+    }
+}
+
+// Draw the 144x48 1-bit dot matrix into the lw x lh viewport.
+//  * 1X PIXEL: exact per-dot mapping (runs per row).
+//  * fractional: area-coverage resampling — each dst pixel is the covered area of
+//    the source dots, blended between lcdBg and lcdFg. Keeps glyph strokes even and
+//    gives smooth diagonal edges instead of the jagged 2-2-1 nearest pattern.
+static void drawLcdDots(const LcdGeo &G, const Theme &T) {
+    const int lx = G.lx, ly = G.ly, lw = G.lw, lh = G.lh;
+    if (g_cfg.scale == 2) {
+        for (int dy = 0; dy < LCD_H; dy++) {
+            const uint8_t *row = g_pxBuf + dy * LCD_W;
+            int x = 0;
+            while (x < LCD_W) {
+                if (!row[x]) { x++; continue; }
+                int s0 = x;
+                while (x < LCD_W && row[x]) x++;
+                fbFill(lx + s0, ly + dy, x - s0, 1, T.lcdFg);
+            }
+        }
+        return;
+    }
+    // coverage LUT: 0..255 -> color between lcdBg and lcdFg
+    static uint16_t lut[256];
+    const int br = ((T.lcdBg >> 11) & 31) * 255 / 31;
+    const int bg = ((T.lcdBg >> 5) & 63) * 255 / 63;
+    const int bb = (T.lcdBg & 31) * 255 / 31;
+    const int fr = ((T.lcdFg >> 11) & 31) * 255 / 31;
+    const int fg = ((T.lcdFg >> 5) & 63) * 255 / 63;
+    const int fb = (T.lcdFg & 31) * 255 / 31;
+    for (int i = 0; i < 256; i++) {
+        int r = br + ((fr - br) * i) / 255;
+        int g = bg + ((fg - bg) * i) / 255;
+        int b = bb + ((fb - bb) * i) / 255;
+        lut[i] = fbStore(rgb((uint8_t)r, (uint8_t)g, (uint8_t)b));
+    }
+    static AxisSpan xm[SCR_W], ym[SCR_H];
+    buildAxisMap(xm, lw, LCD_W);
+    buildAxisMap(ym, lh, LCD_H);
+    for (int y = 0; y < lh; y++) {
+        const AxisSpan &ys = ym[y];
+        const uint8_t *r0 = g_pxBuf + ys.i0 * LCD_W;
+        const uint8_t *r1 = g_pxBuf + ys.i1 * LCD_W;
+        uint16_t *dst = g_fb + (ly + y) * SCR_W + lx;
+        const uint32_t area = (uint32_t)ys.sum;
+        for (int x = 0; x < lw; x++) {
+            const AxisSpan &xs = xm[x];
+            uint32_t top = (uint32_t)r0[xs.i0] * xs.w0 + (uint32_t)r0[xs.i1] * xs.w1;
+            uint32_t bot = (uint32_t)r1[xs.i0] * xs.w0 + (uint32_t)r1[xs.i1] * xs.w1;
+            uint32_t acc = top * ys.w0 + bot * ys.w1;   // units: 1/256^2 src px
+            if (!acc) continue;                          // bg already filled
+            uint32_t total = area * xs.sum;
+            uint32_t cov = (acc * 255 + total / 2) / total;
+            if (cov > 255) cov = 255;
+            dst[x] = lut[cov];
+        }
+    }
+}
+
 static void drawLcd() {
     const Theme &T = TH();
     const Plastic &P = PLASTICS[g_cfg.plastic];
-    const int sc = lcdScale();
-    const int lw = LCD_W * sc, lh = LCD_H * sc;
-    const int lx = (SCR_W - lw) / 2;
-    const int ly = 15 + (102 - lh) / 2;
-    // bevel (plastic light/dark) + dark inner frame, exactly like Zero
+    const LcdGeo G = lcdGeo();
+    const int lx = G.lx, ly = G.ly, lw = G.lw, lh = G.lh;
+    // bevel (plastic light/dark) + dark inner frame, exactly like Zero (fbFill clips
+    // the side bevels automatically when the viewport is full width)
     fbFill(lx - 4, ly - 4, lw + 8, 2, P.light);
     fbFill(lx - 4, ly - 4, 2, lh + 8, P.light);
     fbFill(lx - 4, ly + lh + 2, lw + 8, 2, P.dark);
@@ -1058,20 +1153,14 @@ static void drawLcd() {
         drawCenteredIn("PUT ROM ON SD CARD", lx, lw, ly + 18, T.lcdFg);
         drawCenteredIn("FN+ENTER: MENU", lx, lw, ly + 29, T.lcdFg);
     } else {
-        for (int dy = 0; dy < LCD_H; dy++) {
-            const uint8_t *row = g_pxBuf + dy * LCD_W;
-            int x = 0;
-            while (x < LCD_W) {
-                if (!row[x]) { x++; continue; }
-                int s0 = x;
-                while (x < LCD_W && row[x]) x++;
-                fbFill(lx + s0 * sc, ly + dy * sc, (x - s0) * sc, sc, T.lcdFg);
-            }
-        }
+        drawLcdDots(G, T);
     }
     if (g_cfg.stripes) {
         for (int y = ly; y < ly + lh; y += 2) fbDarken(lx, y, lw, 1, 225);
-        for (int dx = 0; dx < LCD_W; dx++) fbDarken(lx + dx * sc, ly, 1, lh, 240);
+        for (int dx = 0; dx < LCD_W; dx++) {
+            int a = (dx * lw) / LCD_W, b = ((dx + 1) * lw) / LCD_W;
+            if (b > a) fbDarken(lx + a, ly, b - a, lh, 240);
+        }
     }
 }
 
@@ -1240,7 +1329,7 @@ static void drawMenu() {
             drawText("DISPLAY", 10, 20, T.accent);
             fbFill(6, 29, 228, 1, T.dim);
             const char *labels[3] = {"LCD SCALE", "LCD STRIPES", "GRID 8PX"};
-            const char *vals[3] = {g_cfg.scale == 0 ? "FIT INT" : "1:1 PX", g_cfg.stripes ? "ON" : "OFF", g_cfg.grid ? "ON" : "OFF"};
+            const char *vals[3] = {SCALE_LABELS[g_cfg.scale > 2 ? 0 : g_cfg.scale], g_cfg.stripes ? "ON" : "OFF", g_cfg.grid ? "ON" : "OFF"};
             for (int di = 0; di < 3; di++) {
                 int y = 40 + di * 16;
                 bool s = (sel == di);
@@ -1248,9 +1337,10 @@ static void drawMenu() {
                 drawText(labels[di], 10, y, s ? DARK_TEXT : UI_TEXT);
                 drawRight(vals[di], 230, y, s ? DARK_TEXT : T.accent);
             }
-            int sc = lcdScale();
-            int lx = (SCR_W - LCD_W * sc) / 2, ly = 15 + (102 - LCD_H * sc) / 2;
-            snprintf(l, sizeof l, "VIEWPORT: %dX%d @ %dX (%d,%d)", LCD_W, LCD_H, sc, lx, ly);
+            LcdGeo G = lcdGeo();
+            // zoom shown as a fixed-point integer with one decimal (240/144 = 1.67 -> 1.7)
+            int zmul = (G.lw * 10 + LCD_W / 2) / LCD_W;
+            snprintf(l, sizeof l, "VIEWPORT: %dX%d @ %d.%dX (%d,%d)", LCD_W, LCD_H, zmul / 10, zmul % 10, G.lx, G.ly);
             drawText(l, 10, 94, UI_DIM);
             drawText("L/R OR OK: CHANGE  ESC: BACK", 10, 104, UI_DIM);
             return;
@@ -1474,12 +1564,12 @@ static void handleInput() {
     }
     g_prevComboMenu = comboMenu;
 
-    // Fn+Space: cycle LCD scale (FIT INT <-> 1:1 PX)
+    // Fn+Space: cycle LCD scale (FIT 5:3 -> FIT 3:2 -> 1X PIXEL)
     bool viewCombo = fn && cur[3][13];
     if (viewCombo && !g_prevViewCombo) {
-        g_cfg.scale ^= 1;
+        g_cfg.scale = (uint8_t)((g_cfg.scale + 1) % 3);
         saveSettings();
-        toast(g_cfg.scale ? "SCALE: 1:1 PX" : "SCALE: FIT INT");
+        toast(g_cfg.scale == 0 ? "SCALE: FIT 5:3" : (g_cfg.scale == 1 ? "SCALE: FIT 3:2" : "SCALE: 1X PIXEL"));
     }
     g_prevViewCombo = viewCombo;
 
@@ -1774,11 +1864,11 @@ static void serialCommands() {
             runBench();
         } else if (c == 'W') {
             uploadRomToSd();
-        } else if (c == 'v') { // debug: cycle LCD scale FIT INT <-> 1:1 PX
-            g_cfg.scale ^= 1;
+        } else if (c == 'v') { // debug: cycle LCD scale FIT 5:3 -> FIT 3:2 -> 1X PIXEL
+            g_cfg.scale = (uint8_t)((g_cfg.scale + 1) % 3);
             saveSettings();
             render();
-            Serial.printf("[CMD] scale=%d\n", (int)g_cfg.scale);
+            Serial.printf("[CMD] scale=%d %s\n", (int)g_cfg.scale, SCALE_LABELS[g_cfg.scale]);
         } else if (c == 't') { // debug: cycle colour theme
             g_cfg.theme = (uint8_t)((g_cfg.theme + 1) % THEME_COUNT);
             saveSettings();
@@ -1805,6 +1895,20 @@ static void serialCommands() {
                 render();
                 Serial.printf("[CMD] esc -> page=%d\n", (int)g_page);
             }
+        } else if (c == 'q') { // diagnostic: LCD viewport pixel statistics
+            const LcdGeo G = lcdGeo();
+            int nBright = 0, nDark = 0, nOther = 0;
+            for (int y = 0; y < G.lh; y++)
+                for (int x = 0; x < G.lw; x++) {
+                    uint16_t c = fbLoad(g_fb[(G.ly + y) * SCR_W + G.lx + x]); // back to plain RGB565
+                    int r = (c >> 11) & 31, g = (c >> 5) & 63, b = c & 31;
+                    int sum = r * 8 + g * 4 + b * 8;
+                    if (sum > 128) nBright++;
+                    else if (sum < 40) nDark++;
+                    else nOther++;
+                }
+            diagPrintf("[DIAG] lcd %dx%d @%d,%d bright=%d dark=%d mid=%d scale=%d stripes=%d\n", G.lw, G.lh, G.lx, G.ly,
+                       nBright, nDark, nOther, (int)g_cfg.scale, (int)g_cfg.stripes);
         } else if (c == 'z') { // diagnostic: buffer consistency self-test
             diagPrintf("[DIAG] heap=%u psram=%u fb=%p canvas=%dx%d spriteDepth=%04X panelDepth=%04X panel=%dx%d\n",
                        (unsigned)ESP.getFreeHeap(), (unsigned)ESP.getFreePsram(), (void *)g_fb,
