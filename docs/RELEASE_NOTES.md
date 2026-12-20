@@ -1,24 +1,29 @@
-# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.16
+# 🕹️ Cardputer ADV × SHARP PC-G850 Firmware v0.17
 
-> **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.16.bin` — no ROM files included.** 🚫📼
+> **This release ships ONLY the Cardputer ADV firmware `cardputer-adv-g850-v0.17.bin` — no ROM files included.** 🚫📼
 > SHARP PC-G850 series ROMs are copyrighted. Dump your own ROM from a device you legally own and put it in the microSD root as `G850.ROM`.
 
-## ✨ What's new in fw0.16
+## ✨ What's new in fw0.17 — host UI re-aligned with PockEmul Zero v0.8.0
 
-- 🎨 **6 switchable themes**: `PHOSPHOR` (default) / `AMBER` / `ICE` / `VIOLET` / `CRIMSON` / `MONO`. Cycle with `Fn + Aa` on the main screen or press `T` in the host menu; saved to NVS automatically.
-- 📟 **Top & bottom HUD dashboard**: big mode badge (RUN/PRO/TEXT/CASL), live speed `x.xxX`, battery voltage + 5-bar gauge, 17 G850 status indicators.
-- 🚨 **ERROR rescue**: on the ROM's error screen, press ENTER once more to auto-CLS and recover; the bottom bar blinks `ERROR > PRESS ENTER TO CLEAR` (fixes the classic `BEEP` → `ERROR 10` lock-up in RUN mode).
-- ⌨️ **Complete 82-key mapping**: Cardputer ADV 56-key TCA8418 keyboard, base layer + `Fn` layer; arrow keys, CLS, OFF and scientific keys all covered.
-- 🛠️ **Host menu**: long-press `ESC` for 900 ms (FILES / ROM / SIO / MON / AUDIO / SYS); `Fn + Space` cycles view (FULL 1:1 / HOST UI / FIT).
-- 🔊 **Buzzer**: G850 BEEP pin → M5.Speaker; `BEEP 3` really beeps.
-- 💾 **ROM import from SD**: put `G850.ROM` in the microSD root and flash it into the `g850rom` partition from menu `1 FILES` (XIP mapping, no PSRAM needed).
-- 📡 **SIO bridge**: EXT 14P (G13 TX / G15 RX, 1200 8N1) plus serial debug commands (`m` menu, `c` true-color screenshot, `k` key injection, `t` theme, `v` view, `W` upload ROM).
+- 🖼️ **New 240×135 three-band host UI**: 14px top bar (signal dot / `G850V` tag / BASIC-RUN-PRO-TEXT-CASL chip / centered `MENU` badge / real-speed readout / battery %) · 102px LCD viewport · 16px legend bar. Same 5×7 pixel font, same LCG plastic-grain backdrop, same layout grid as the Zero v0.8.0 app.
+- 🗂️ **9-item ROOT menu** with live description pane: `MACHINE` `THEME` `DISPLAY` `KEYMAP` `SPEED` `AUDIO` `DEVICES` `SYSTEM` `ABOUT` — including MACHINE list (1 PORTED, 6 × `- SOON`) → MACHINE DETAIL → SWITCH/REBOOT confirm dialog → ROM NOT FOUND guide page (`R` = rescan SD card).
+- 🎨 **6 screen themes × 3 plastic finishes** (same values as Zero): `PHOSPHOR / AMBER / ICE / VIOLET / CRIMSON / MONO` × `GRAPHITE / BEIGE / SMOKE`, live preview while moving focus in THEME.
+- ⚙️ **DISPLAY page**: integer `LCD SCALE` (`FIT INT` ↔ `1:1 PX`, both 1× on ADV — the old ×1.667 fractional FIT mode is removed), `LCD STRIPES` scanlines, `GRID 8PX` debug overlay.
+- ⏱️ **SPEED page**: `1.00X / 1.50X / 2.00X / 3.00X / 5.00X` pacing targets + `PAUSE`; top bar always shows the measured speed. Note: ADV has no PSRAM and the emulator tops out around ~0.8× real time, so 2.00X–5.00X are all hardware-limited; only 1.00X and PAUSE throttle.
+- 🔊 **AUDIO page** (MUTE / VOLUME 0–10 / BEEP SOUND) and 🔌 **DEVICES page** (SIO LINK, SIO BAUD 1200/2400/4800/9600; CE-126P printer & CE-152 tape show `SOON`).
+- 🛠️ **SYSTEM page** (SOFT RESET hot, KEY LOCKS RELEASED, CONFIG SAVED, REBOOT DEVICE? with default `NO`) and **ABOUT page** (FW/CFGVER, machine, ROM size/banks/hash, speed/FPS/BAT/HEAP).
+- 📋 **Dialogs & toasts**: `SWITCH MACHINE` confirm (default `CANCEL`), reboot confirm (default `NO`), toast messages for every action.
+- ⌨️ **New host shortcuts**: hold `ESC` **700 ms** (any page, progress bar in legend bar) = open/close menu; `Fn+Enter` = toggle menu; `Fn+Space` = cycle LCD scale; `Fn+Shift` = next theme; in menu `Fn+; , . /` = arrows, `Enter` = OK, tap `ESC` = back. G850 key mapping (82 keys, base + Fn layer) unchanged.
+- 💾 **Settings in NVS `g850` `cfgver=2`**: `theme plastic scale speed volume stripes grid paused muted beep baud`; automatic migration from fw0.16 (`view` → `FIT INT`).
+- 🧪 **Host-side pixel verification**: firmware rendering code compiled with stub HAL and pixel-compared against the design prototype (same font/state) across 15 pages + 6×3 theme/plastic + stripes/grid — identical apart from RGB565 quantization (≤7/255).
+- 🛠️ **Serial debug** (115200): `m` menu, `d` cycle menu pages, `c` true-color grab (`SHOTC2 240 135 RGB565LE` + 64800 raw bytes), `s` 1-bit grab, `k`+byte key inject, `t/v/p/x/g` theme/scale/plastic/stripes/grid, `b` benchmark, `W` ROM upload.
+- Preserved: ERROR 10 rescue (Enter → auto CLS, legend `ERROR  PRESS ENTER TO CLEAR`), SD ROM import (`/G850.ROM`, `/PC-G850V.ROM`, `/G850/`), SIO bridge (EXT 14P: TX G13 / RX G15), buzzer.
 
 ## 📦 Flashing
 
 - **Cardputer ADV already flashed with this project (bootloader + partition table present)**:
   ```bash
-  esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin
+  esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.17.bin
   ```
 - **Brand-new device / full flash from scratch**: clone the repo and run `pio run -t upload` with PlatformIO (writes bootloader, partition table and firmware together).
 - Partition table for 8 MB flash: `nvs 0x9000/0x5000`, `otadata 0xe000/0x2000`, `app0 0x10000/0x400000`, `g850rom 0x410000/0x60000`, `storage 0x470000/0x390000`.
@@ -26,8 +31,8 @@
 ## 🔑 Quick start
 
 - First boot shows `MEMORY CLEAR O.K.? (Y/N)`: press `Y`, then SPACE to enter RUN mode.
-- Load a ROM: copy `G850.ROM` to the microSD root → long-press `ESC` for the menu → `1 FILES` → `Enter`.
-- Themes: `Fn + Aa` cycles; view: `Fn + Space` cycles.
+- Load a ROM: copy `G850.ROM` to the microSD root → hold `ESC` 700 ms → `MACHINE` → Enter → `PC-G850V` → Enter → `R` rescan on the ROM guide page.
+- Theme: `Fn + Aa` cycles, or ROOT → THEME. LCD scale: `Fn + Space`.
 - On real ROMs, `BEEP` without arguments always triggers `ERROR 10` in RUN mode (the real machine ignores keys until CLS too). After the error, just press ENTER to clear and recover.
 
 ## ⚖️ License & Credits
@@ -35,4 +40,4 @@
 - Released under **GPL-2.0-or-later**; see `LICENSE` and `THIRD_PARTY_NOTICES.md` in the repository.
 - Emulator core: [litchi-gh/pc-g850_emulator_pockecom](https://github.com/litchi-gh/pc-g850_emulator_pockecom); Z80: [superzazu/z80](https://github.com/superzazu/z80) (MIT).
 - **ROMs are NOT included in this release or repository**; SHARP retains all ROM copyrights 📼
-- M5Burner upload package (cover art, merged bin, description): see [`docs/m5burner/UPLOAD_KIT.md`](https://github.com/sipjjeo/cardputer-g850/blob/main/docs/m5burner/UPLOAD_KIT.md).
+- Design reference: PockEmul Zero v0.8.0 (`pockemul-zero-v0.8.0`).

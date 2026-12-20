@@ -23,7 +23,7 @@
 |---|---|---|
 | 目录 | `src/`、`tools/`、`platformio.ini` | [`zero/`](zero/) |
 | 运行形态 | ESP32-S3 Arduino 固件，ROM 分区 XIP | Debian aarch64 `.deb`，APPLaunch 启动 |
-| 屏幕 | 240×135，1:1 居中 144×48 LCD + 上下 HUD | 320×170 面板 UI，6 主题 + 3 塑料质感 + 8 页菜单 |
+| 屏幕 | 240×135，三段式 UI（顶条 / 144×48 LCD / 底栏），6 主题 + 3 塑料 + 9 项菜单（对齐 Zero v0.8.0） | 320×170 面板 UI，6 主题 + 3 塑料质感 + 9 项菜单 |
 | 键盘 | 56 键 TCA8418，基础层 + Fn 层 | 46 键 TCA8418，Sym / Fn / Alt / Ctrl 多层映射 |
 | 编译 | PlatformIO `pio run` | 交叉编译 `make BUILD=build/arm64` |
 | 文档 | 本 README 下文 | [`zero/README.md`](zero/README.md) |
@@ -36,23 +36,26 @@
 # 1. Cardputer ADV（ESP32-S3 固件）
 
 把 PC-G850 模拟器移植到 **M5Stack Cardputer ADV**（ESP32-S3FN8，8 MB Flash，**无 PSRAM**，240×135 ST7789V2，56 键 TCA8418，microSD）上。
-真机 ROM 直接 XIP 跑在 flash 分区里，一分钱 PSRAM 都不花 💸；屏幕中间是 **1:1 像素的 144×48 复古液晶玻璃**，上下黑边直接改造成带 6 套皮肤的「电竞 HUD 仪表盘」📟✨
+真机 ROM 直接 XIP 跑在 flash 分区里；从 **fw 0.17** 起，主机 UI 全面对齐 **PockEmul Zero v0.8.0**：同一套 14px 顶条 / 102px LCD 视口 / 16px 底栏的三段式 240×135 布局、同一份 5×7 像素字形、同一套塑料颗粒底纹与 6 主题 × 3 塑料配色、同一套 9 项 ROOT 菜单 🎛️✨
 
 ![主界面 · PHOSPHOR 主题](docs/img/theme_phosphor.png)
 
 ## 🤩 这玩意儿能干嘛
 
-- 🖥️ **1:1 像素液晶**：144×48 G850 玻璃居中 (48,43) 显示，一个像素都不糊、不拉伸，强迫症狂喜 😌
-- 📟 **上下黑边 HUD**：模式大字（RUN/PRO/TEXT/CASL/OFF）+ 模拟速度 `x.xxX` + 细分速度条 + 电池电压 + 5 格电量条 + 17 个 G850 符号实时指示灯（激活 = 亮绿 + 琥珀下划线）
-- 🎨 **6 套主题随时换**：`PHOSPHOR` `AMBER` `ICE` `VIOLET` `CRIMSON` `MONO`，主界面 `Fn + Aa` 或菜单里按 `T` 循环切换，NVS 自动记住，断电不丢 ✨
-- ⌨️ **完整键盘映射**：Cardputer ADV 的 56 键 TCA8418 全部排进 G850 的 82 个键（基础层 + `Fn` 层），方向键、科学计算键、CLS、OFF 全都有
-- 🔊 **蜂鸣器复活**：G850 的 BEEP 引脚 → M5.Speaker 发声，运行 `BEEP 3` 真的会「哔」🎵
-- 💾 **microSD 导入 ROM**：把自备 `.ROM` 放 SD 卡根目录，主机菜单一按就自动刷进 flash 分区，永久 XIP
-- 📡 **SIO 桥接**：EXT 14P（G13 TX / G15 RX）1200 8N1，模拟 G850 的 11 针串口
-- 🛠️ **主机菜单 & 串口调试**：长按 ESC 900ms 呼出 6 卡片菜单（FILES/ROM/SIO/MON/AUDIO/SYS），串口 `c` 指令还能 4-bit 真彩抓屏
-- 🤡 **贴心（且还原）的 ERROR 10 救援**：真机 RUN 模式下 `BEEP` 不带参数会报 ERROR 10 然后摆烂不认键；本固件检测到 ERROR 画面时，**再按一次回车 = 自动按 CLS** 满血复活，并闪字提示 `ERROR > PRESS ENTER TO CLEAR`
+- 🖥️ **1:1 像素液晶**：144×48 的 G850 玻璃在 `(48,42)` 以**整数倍**缩放居中显示（`FIT INT` 与 `1:1 PX` 在 ADV 上都是 1×），一个像素都不糊、不拉伸，旧的 ×1.667 非整数 FIT 档已彻底删除 😌
+- 📟 **三段式 HUD（对齐 Zero）**：顶条 = 信号点 + `G850V` 机型 tag + 模式芯片（BASIC/RUN/PRO/TEXT/CASL）+ 居中 `MENU` 徽章 + 实测速度 + 电量百分比；底栏 = 当前页按键图例（ERROR 画面时变成 `ERROR  PRESS ENTER TO CLEAR`）
+- 🪟 **9 项 ROOT 菜单**：`MACHINE / THEME / DISPLAY / KEYMAP / SPEED / AUDIO / DEVICES / SYSTEM / ABOUT`，选中项右侧实时说明；MACHINE 列表（1 PORTED，其余 6 项 `- SOON`）→ MACHINE DETAIL → SWITCH / REBOOT 确认框 → ROM 指南页，一整套都有
+- 🎨 **6 主题 × 3 塑料**：主题 `PHOSPHOR` `AMBER` `ICE` `VIOLET` `CRIMSON` `MONO`，塑料 `GRAPHITE` `BEIGE` `SMOKE`；进 THEME 页后移动焦点即实时预览，NVS 自动记住
+- ⚙️ **DISPLAY**：`LCD SCALE`（FIT INT ↔ 1:1 PX）、`LCD STRIPES` LCD 扫描线、`GRID 8PX` 调试网格（叠在最上层）
+- ⏱️ **SPEED**：`1.00X / 1.50X / 2.00X / 3.00X / 5.00X` 五档节流目标 + `PAUSE`；顶栏永远显示实测 EMA 倍率。⚠️ 实话说：ADV 无 PSRAM，模拟器算力上限约 **0.8× 实时**，所以 2.00X–5.00X 实际都被硬件卡在上限，只有 `1.00X` 和 `PAUSE` 有真实节流意义
+- 🔊 **AUDIO**：`MUTE` / `VOLUME`（0–10）/ `BEEP SOUND`，G850 的 BEEP → M5.Speaker，运行 `BEEP 3` 真的会「哔」🎵
+- 🔌 **DEVICES**：`SIO LINK` / `SIO BAUD`（1200 / 2400 / 4800 / 9600）；`CE-126P` 打印机、`CE-152` 磁带机显示 `SOON`（需 PockEmul 核心）
+- 💾 **microSD 导入 ROM**：ROM 指南页按 `R` 重扫 SD（找 `/G850.ROM`、`/PC-G850V.ROM`、`/G850/`），找到后自动刷写 `g850rom` 分区并重启，永久 XIP
+- ⌨️ **完整 82 键映射**（见下表），另加宿主机组合键：长按 `ESC` **700ms** 呼出/关闭菜单（任意页面，带进度条）、`Fn+Enter` 开关菜单、`Fn+Space` 切 LCD 缩放、`Fn+Shift` 切主题、菜单内 `Fn+; , . /` 当方向键、`Enter` 确认、`ESC` 返回
+- 🤡 **贴心的 ERROR 10 救援**：真机 ROM 在 RUN 模式下 `BEEP` 不带参数会报 ERROR 10 然后不认键；本固件检测到 ERROR 画面时，**再按一次回车 = 自动按 CLS** 满血复活
+- 🛠️ **串口调试**（115200）：`m` 菜单、`d` 菜单页循环、`c` 真彩抓屏（`SHOTC2` 240×135 RGB565 原始帧 64800 字节）、`s` 1-bit 抓屏、`k`+键码 注入、`b` 跑分、`W` 串口传 ROM、`v` 缩放 / `t` 主题 / `p` 塑料 / `x` 条纹 / `g` 网格
 
-## 📸 六套皮肤，随便挑
+## 📸 主题 & 菜单画廊
 
 | PHOSPHOR（默认 绿磷） | AMBER（琥珀 CRT） | ICE（冰蓝） |
 |---|---|---|
@@ -62,14 +65,31 @@
 |---|---|---|
 | ![violet](docs/img/theme_violet.png) | ![crimson](docs/img/theme_crimson.png) | ![mono](docs/img/theme_mono.png) |
 
-主机菜单同样跟着主题变色（`T` 键切换主题）：
+ROOT 主机菜单（9 项，右侧是当前项的说明）：
 
 ![菜单](docs/img/menu.png)
 
-真机复现：`BEEP` 回车 → ERROR 10 报错挥泪提示 → 回车一键清屏 → `3+2` → `5.` ✅
+| MACHINE 列表 | MACHINE DETAIL | SWITCH 确认框 |
+|---|---|---|
+| ![MACHINE](docs/img/menu_machine.png) | ![DETAIL](docs/img/menu_detail.png) | ![confirm](docs/img/menu_confirm.png) |
 
-![ERROR 提示](docs/img/error_hint.png)
-![恢复计算](docs/img/recovered.png)
+| ROM 指南（无 ROM） | THEME（6 主题 + 3 塑料） | DISPLAY |
+|---|---|---|
+| ![ROM](docs/img/menu_rom.png) | ![THEME](docs/img/menu_theme.png) | ![DISPLAY](docs/img/menu_display.png) |
+
+| KEYMAP（BASE/FN/HOST） | SPEED（5 档 + PAUSE） | AUDIO |
+|---|---|---|
+| ![KEYMAP](docs/img/menu_keymap.png) | ![SPEED](docs/img/menu_speed.png) | ![AUDIO](docs/img/menu_audio.png) |
+
+| DEVICES | SYSTEM | ABOUT |
+|---|---|---|
+| ![DEVICES](docs/img/menu_devices.png) | ![SYSTEM](docs/img/menu_system.png) | ![ABOUT](docs/img/menu_about.png) |
+
+| 主屏 · 无 ROM | REBOOT 确认（默认 NO） | ERROR 10 提示 / 一键恢复 |
+|---|---|---|
+| ![no rom](docs/img/main_norom.png) | ![quit](docs/img/menu_quit.png) | ![error](docs/img/error_hint.png) ![recovered](docs/img/recovered.png) |
+
+> 以上截图均由 fw0.17 的固件渲染代码在主机侧 1:1 输出后 3× 最近邻放大，未做任何后期。
 
 ## 🕹️ 按键指南（背不下来就截图）
 
@@ -77,7 +97,7 @@
 
 | Cardputer ADV 键 | G850 键 |
 |---|---|
-| `ESC` | BRK / ON（短按）；**长按 900ms = 主机菜单** |
+| `ESC` | BRK / ON（短按）；**长按 700ms = 主机菜单** |
 | `1`…`0`, `-`, `=`, `del` | 数字、MINUS、EQUAL、BACKSPACE |
 | `Q`…`P`, `[`, `]` | 字母、左括号、右括号（`\` 见 Fn 层 ASTER） |
 | `A`…`L`, `;` | 字母、SEMICOLON（分号） |
@@ -98,15 +118,14 @@
 
 | 组合 | 作用 |
 |---|---|
-| 长按 `ESC`（900ms，任意状态） | 开关主机菜单（G850 卡死也能逃出来） |
-| `Fn + Enter` | 打开主机菜单 |
-| `Fn + Space` | 切换显示模式：`FULL 1:1` → `HOST UI` → `FIT 宽屏` 循环 |
+| 长按 `ESC`（700ms，任意状态） | 开关主机菜单（显示进度条；G850 卡死也能逃出来） |
+| `Fn + Enter` | 打开 / 关闭主机菜单 |
+| `Fn + Space` | 切换 LCD 缩放：`FIT INT` ↔ `1:1 PX`（ADV 上都是 1×，立即存 NVS） |
 | `Fn + Aa`（Shift） | 循环切换 6 套主题 🎨 |
-| 菜单中 `T` | 循环切换主题 |
-| 菜单中 `Fn+;` `Fn+,` `Fn+.` `Fn+/` | 上下左右选卡片 |
-| 菜单中 `Enter` / `ESC` | 确认 / 返回 |
+| 菜单内 `Fn+;` `Fn+,` `Fn+.` `Fn+/` | 方向键（↑↓ 移动焦点，←→ 在选项行改值 / 切 Tab） |
+| 菜单内 `Enter` / `ESC`（短按） | 确认 / 返回 |
 
-> ⚠️ `Fn + Space` 的 FIT 模式会把 144×48 放大到 240 宽（×1.667 最近邻），好看但糊；想原汁原味请留在 **FULL 1:1**。
+> 📐 `FIT INT` 在 Zero（320×170 屏、170 LCD 视口）上会算成 2× 整数放大；ADV 的 240×135 屏放 144×48 LCD 只能 1×，所以两档都是 1:1 像素。**没有**任何非整数缩放。
 
 ## 🔧 编译 & 烧录（PlatformIO）
 
@@ -116,14 +135,14 @@ pio run                                   # 编译 (~90s)
 pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 ```
 
-> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-g850/releases) 下载 `cardputer-adv-g850-v0.16.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.16.bin` 即可。
+> 📦 **不想自己编译？** 直接到 [Releases](https://github.com/sipjjeo/cardputer-g850/releases) 下载 `cardputer-adv-g850-v0.17.bin`（**只有固件，不含 ROM**）：已有本工程分区的机器用 `esptool --chip esp32s3 write_flash 0x10000 cardputer-adv-g850-v0.17.bin` 即可。
 
 配置都在 [`platformio.ini`](platformio.ini)：
 
 - `platform = espressif32@9.0.0`，`board = m5stack-stamps3`，`framework = arduino`
 - 8MB qio flash，自定义分区表 [`partitions.csv`](partitions.csv)：`g850rom` 分区 384KB（0x410000）+ `storage` 3.5MB
 - 依赖：`M5Cardputer@^1.1.1` / `M5Unified` / `M5GFX`
-- 编译产物：RAM ~28.3%（92KB），Flash ~15.9%（666KB），8MB 机器毫无压力 🐘
+- 编译产物：RAM ~28.3%（92,672 B），Flash ~16.1%（674,463 B）
 - 附带 GitHub Actions（[`.github/workflows/build.yml`](.github/workflows/build.yml)），push 即自动编译出 `firmware.bin`
 
 ## 💾 ROM 怎么放（本仓库不包含 ROM！）
@@ -131,8 +150,8 @@ pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
 **法律提示 🚨：** SHARP PC-G850 的 ROM 受版权保护，仓库里没有、也不会提供、也别问我要下载链接 🙅
 
 1. 自己从合法拥有的 PC-G850/G850S/G850V/G850VS 真机 dump 出 ROM（PC-G850V/VS 合并版 352KB，22 个 16KB bank）
-2. 把 ROM 改名为 `G850.ROM`（或用 `PC-G850V.ROM` 等受支持的命名）放 microSD 卡根目录
-3. 插卡上电，长按 `ESC` 进入菜单 → `1 FILES` → `Enter` 加载并刷写进 flash（自动重启）
+2. 把 ROM 改名为 `G850.ROM`（或用 `PC-G850V.ROM` 等受支持的命名）放 microSD 卡根目录（或 `/G850/` 目录）
+3. 插卡上电，长按 `ESC` 700ms 进菜单 → `MACHINE` → `Enter` → `PC-G850V` → `Enter`；处于 `o NO ROM` 状态时会进 ROM 指南页，按 `R` 重扫 SD，找到即自动刷写 `g850rom` 分区并重启
 4. 如果板上 `g850rom` 分区里已经有 ROM，开机直接 XIP 映射运行，无需 SD 卡 ⚡
 
 也可以用串口 `W` 指令直接通过 USB CDC 把 ROM 写进 SD 并刷分区（见 `tools/upload_rom_serial.ps1`）。
@@ -144,46 +163,54 @@ pio run -t upload --upload-port COM8      # 烧录 (~25s，端口按实际改)
   - `-DG850_MCU` 关闭 LCD duty/scan 采样缓存（省 ~41KB RAM 和大量 CPU）
   - ROM 用 `esp_partition_mmap` 闪存 XIP，不再拷贝 352KB 到 RAM（无 PSRAM 板子的救命稻草 🩹）
   - 音频环形缓冲缩到 4096 字节
-- 主循环按 8MHz Z80 实时配速（8 cycles/µs），实测跑到 ~0.8× 实时，HUD 上实时显示速度 EMA
+- 主循环按 8MHz Z80 实时配速（8 cycles/µs × 档位倍率），实测跑到 ~0.8× 实时，顶条实时显示速度 EMA
+- 主机 UI 直接写 `M5Canvas` sprite 的 RGB565 缓冲：自写 `fbPixel/fbFill/fbFrame/fbBlend/fbDarken`，5×7 像素字形一律 1×（x 步进 6），塑料底纹用与设计原型同款 LCG 逐帧噪声
+- 页面状态机 15 个页面：`MAIN / ROOT / MACH / MDETAIL / MCONFIRM / MROM / THEME / DISPLAY / KEYMAP / SPEED / AUDIO / DEVICES / SYSTEM / ABOUT / QUIT`；菜单打开时暂停模拟器并释放 G850 按键；`REBOOT DEVICE?` 默认焦点是 `NO`（防误触），`SWITCH MACHINE` 默认 `CANCEL`
+- 设置存 NVS `g850` 命名空间 `cfgver=2`（`theme / plastic / scale / speed / volume / stripes / grid / paused / muted / beep / baud`）；从 v0.16 升级时自动把旧 `view` 迁移为 `FIT INT` 并清掉旧键
 - 键盘走 `M5Cardputer.Keyboard.keyList()`（TCA8418 + G11 中断），边沿检测 + `g_cellKey` 锁存按下时的 G850 键码保证释放能对上
-- 渲染：`M5Canvas` 240×135 16bpp sprite，50ms（~20fps）刷一次，HUD 也在这个节奏下重绘
-- 串口调试命令（115200）：`m` 菜单、`d` 详情页、`s` 1-bit 截图、`c` 真彩截图（`SHOTC` 4-bit 调色板 dump，配 `tools/shot2color.js`）、`k`+字节 注入 G850 键码、`t` 切主题、`v` 切视图、`W` 上传 ROM
+- 渲染：`M5Canvas` 240×135 16bpp sprite，主循环约 20fps 刷一次，整个 UI 每帧重绘
+- 串口调试命令（115200）：`m` 菜单、`d` 菜单页循环、`s` 1-bit 截图、`c` 真彩截图（`SHOTC2 240 135 RGB565LE` + 64800 字节原始帧）、`k`+字节 注入 G850 键码、`t` 主题、`v` 缩放、`p` 塑料、`x` 条纹、`g` 网格、`b` 跑分、`W` 上传 ROM
+- 主机侧像素验收：用 g++ + 桩 HAL 编译同一份 `src/main.cpp`，把 15 个页面 + 6 主题×3 塑料 + 条纹/网格共 37 帧与设计原型（换成同一字库、同一状态）逐像素比对，除 RGB565 量化误差（≤7/255）外 0 差异
 
 目录速览：
 
 ```
-src/main.cpp              主机 UI / HUD / 主题 / 菜单 / 键盘映射 / 串口命令
+src/main.cpp              主机 UI / 菜单 / 主题 / 键盘映射 / 串口命令
 src/core/g850.cpp|h       G850 机型核心（上游移植）
 src/core/z80.c|h          Z80 CPU（superzazu/z80，MIT）
 src/core/sio.h            11 针串口桥
+src/font5x7.h             5×7 点阵字库（列主序）
 tools/                    主机模拟器 / 截图转换 / 串口小工具
-docs/img/                 README 截图
+docs/img/                 README 截图（由固件渲染输出）
 ```
 
 ## 🐙 搞怪 FAQ
 
 **Q: 我输入 `beep` 回车后屏幕写着 `ERROR 10`，然后按回车/字母都没反应，是不是卡死了？😱**
-A: 没死，这是真机 PC-G850 的 ROM 本色出演 🤡。RUN 模式里 `BEEP` 必须带参数（如 `BEEP 3`），单写 `BEEP` 就是语法错误 ERROR 10；真机报错后会忽略所有普通键，直到按 CLS 才清屏。本固件专门做了救援：**报错后再按一次回车 = 自动按 CLS**，底栏还会闪 `ERROR > PRESS ENTER TO CLEAR` 提示。也可以按 `Fn+E`（CLS）或 `Fn+,`（召回上一行）。
+A: 没死，这是真机 PC-G850 的 ROM 本色出演 🤡。RUN 模式里 `BEEP` 必须带参数（如 `BEEP 3`），单写 `BEEP` 就是语法错误 ERROR 10；真机报错后会忽略所有普通键，直到按 CLS 才清屏。本固件专门做了救援：**报错后再按一次回车 = 自动按 CLS**，底栏会闪 `ERROR  PRESS ENTER TO CLEAR` 提示。也可以按 `Fn+E`（CLS）或 `Fn+,`（召回上一行）。
 
-**Q: 屏幕两边为啥有黑边？不能全屏吗？**
-A: 严格 1:1 时 144×2 = 288 > 240，物理上塞不满 🤷 所以黑边被我们改造成了 HUD 仪表盘。真的想宽屏可以 `Fn+Space` 切 FIT 模式（会拉伸）。
+**Q: 屏幕两边为啥不铺满？不能全屏吗？**
+A: 144×2 = 288 > 240，物理上塞不下，所以 LCD 保持 1:1 居中，四周改成塑料颗粒底纹 + 顶条 + 底栏。ADV 上不提供非整数缩放。
 
 **Q: 为什么一开机显示 `MEMORY CLEAR O.K.? (Y/N)`？**
 A: 这是真机 ROM 的正常开机流程：按 `Y`（Y 键），再按空格或其他键就进 RUN 模式啦。
 
 **Q: OFF 状态下怎么开机？**
-A: 短按 `ESC`（G850 的 BRK/ON 键），或者菜单 → `6 SYS` → Enter 重置模拟器。
+A: 短按 `ESC`（G850 的 BRK/ON 键），或者菜单 → `SYSTEM` → `SOFT RESET (HOT)`。
 
 **Q: 我能拿它跑 C 语言 / 汇编吗？**
 A: 能！ROM 里的 BASIC、C 编译器（CASL 等）都是原汁原味的，换个模式（`Fn+Q` BASIC / `Fn+W` TEXT）就行 —— 条件是你有个好使的脑子和一双手指 🤓。
 
-**Q: 升级固件会丢我的主题/视图设置吗？**
-A: 不会，都在 NVS 的 `g850` 命名空间里（`theme`、`view`、`romsz`、`romname`）。除非你 `pio run -t erase` 💣。
+**Q: 升级固件会丢我 v0.16 的主题/视图设置吗？**
+A: 不会，都在 NVS 的 `g850` 命名空间里；升级到 `cfgver=2` 时主题保留，旧 `view` 自动迁移为 `FIT INT`（v0.17 已删除旧 FIT×1.667 档）。除非你 `pio run -t erase` 💣。
+
+**Q: SPEED 选 5.00X 怎么也没变快？**
+A: 顶栏显示的是实测速度；ADV 这块芯片（无 PSRAM）的模拟器上限就在 ~0.8× 实时附近，5 档只是节流目标，超过硬件上限的档位只是一样的满速。想省电/降温可以调低档位或 `PAUSE`。
 
 ## 📡 SIO 桥接（给硬核玩家的彩蛋）
 
-- 引脚：EXT 14P 的 **G13 = TX，G15 = RX**，1200 8N1，无流控
-- 菜单 → `3 SIO` → Enter 开关 link；HUD 底栏显示 `SIO ON/OFF`
+- 引脚：EXT 14P 的 **G13 = TX，G15 = RX**，8N1，无流控
+- 菜单 → `DEVICES` → `SIO LINK` 开关 link、`SIO BAUD` 切 1200/2400/4800/9600
 - 想接真机 PC-G850 的 11 针串口？**不是直连！** G850 那边是 RS-232C 电平逻辑，需要 74HCT14 反相 + 分压/电平转换，别把 5V 怼进 ESP32 😵；接另一块 UART 模块或 USB-TTL 则直接可用
 
 ---
